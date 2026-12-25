@@ -1,14 +1,20 @@
 import { PRODUCT_NAME } from "@planner/schema";
 import type { Context, MiddlewareHandler } from "hono";
-import { getCookie } from "hono/cookie";
+import { getCookie, setCookie } from "hono/cookie";
 import { findAgent } from "./agentTokens.ts";
 import type { Actor } from "./audit.ts";
 import type { Database } from "./database.ts";
 import { forbidden, Problem } from "./problem.ts";
-import { findSession, signedOut } from "./signIn.ts";
+import {
+  deviceName,
+  findSession,
+  noteUse,
+  SESSION_DAYS,
+  signedOut,
+} from "./signIn.ts";
 
 export type Env = {
-  Variables: { actor: Actor };
+  Variables: { actor: Actor; sessionId?: string };
   /** Set by the server that listens on the network, never by a caller. */
   Bindings: { fromNetwork?: boolean };
 };
@@ -50,6 +56,21 @@ export const notFromNetwork: MiddlewareHandler<Env> = async (c, next) => {
   await next();
 };
 
+export function setSessionCookie(c: Context, token: string) {
+  setCookie(c, SESSION_COOKIE, token, {
+    httpOnly: true,
+    // Safari refuses Secure cookies over HTTP, even from this computer.
+    secure: new URL(c.req.url).protocol === "https:",
+    sameSite: "Strict",
+    path: "/",
+    maxAge: SESSION_DAYS * 24 * 60 * 60,
+  });
+}
+
+/** The name of the device that is calling, or null for this computer. */
+export const deviceOf = (c: Context<Env>) =>
+  c.env?.fromNetwork ? deviceName(c.req.header("user-agent")) : null;
+
 const bearerOf = (c: Context) =>
   c.req.header("authorization")?.match(/^Bearer (.+)$/i)?.[1];
 
@@ -72,7 +93,16 @@ export function authenticate(db: Database): MiddlewareHandler<Env> {
     let actor: Actor | null = null;
     // A request with a token is from an agent, even if it also has a cookie.
     if (bearer) actor = await findAgent(db, bearer);
-    else if (cookie) actor = await findSession(db, cookie);
+    else if (cookie) {
+      const session = await findSession(db, cookie);
+      if (session) {
+        actor = { kind: "person", id: session.personId };
+        c.set("sessionId", session.id);
+        if (await noteUse(db, session, deviceOf(c))) {
+          setSessionCookie(c, cookie);
+        }
+      }
+    }
     if (!actor) throw signedOut();
     c.set("actor", actor);
     await next();

@@ -1,6 +1,12 @@
-import { type ApiProblem, PRODUCT_NAME, requests } from "@planner/schema";
+import {
+  type ApiProblem,
+  type DeviceList,
+  PRODUCT_NAME,
+  requests,
+  signInPath,
+} from "@planner/schema";
 import { type Context, Hono } from "hono";
-import { setCookie } from "hono/cookie";
+import { getCookie } from "hono/cookie";
 import { z } from "zod";
 import {
   createAgentToken,
@@ -25,10 +31,12 @@ import {
   agentOf,
   agentsOnlyRead,
   authenticate,
+  deviceOf,
   type Env,
   notFromNetwork,
   onlyLocal,
   SESSION_COOKIE,
+  setSessionCookie,
 } from "./guard.ts";
 import { mcpHandler } from "./mcp.ts";
 import {
@@ -59,7 +67,12 @@ import {
   tracePlan,
 } from "./repository.ts";
 import { sameSecret } from "./secrets.ts";
-import { createSession, SESSION_DAYS, SignInLinks } from "./signIn.ts";
+import {
+  createSession,
+  listDevices,
+  removeDevice,
+  SignInLinks,
+} from "./signIn.ts";
 import type { Signer } from "./signing.ts";
 import { mayEdit } from "./work.ts";
 
@@ -99,6 +112,8 @@ export type AppOptions = {
   personId: string;
   /** The names and ports this server answers to, such as "127.0.0.1:4317". */
   hosts: () => readonly string[];
+  /** Where other devices reach this server, such as "http://192.168.1.5:4317". */
+  network?: () => string | undefined;
   /** Known only to programs that can read this user's files. */
   secret: string;
   /** Signs approvals in the name of that person. */
@@ -106,7 +121,14 @@ export type AppOptions = {
 };
 
 // server.API.1
-export function createApp({ db, personId, hosts, secret, signer }: AppOptions) {
+export function createApp({
+  db,
+  personId,
+  hosts,
+  network,
+  secret,
+  signer,
+}: AppOptions) {
   const app = new Hono<Env>();
   const links = new SignInLinks();
   const local: Actor = { kind: "person", id: personId };
@@ -115,6 +137,7 @@ export function createApp({ db, personId, hosts, secret, signer }: AppOptions) {
   app.use("/mcp", notFromNetwork);
   app.use("/api/local/*", notFromNetwork);
   app.post("/api/tokens", notFromNetwork);
+  app.post("/api/devices", notFromNetwork);
 
   app.onError((error, c) => {
     if (error instanceof Problem) return c.json(error.body, error.status);
@@ -136,14 +159,11 @@ export function createApp({ db, personId, hosts, secret, signer }: AppOptions) {
         message: "This link was already used, or is out of date.",
       });
     }
-    setCookie(c, SESSION_COOKIE, await createSession(db, personId), {
-      httpOnly: true,
-      // Safari refuses Secure cookies over HTTP, even from this computer.
-      secure: new URL(c.req.url).protocol === "https:",
-      sameSite: "Strict",
-      path: "/",
-      maxAge: SESSION_DAYS * 24 * 60 * 60,
+    const session = await createSession(db, personId, {
+      device: deviceOf(c),
+      replaces: getCookie(c, SESSION_COOKIE),
     });
+    setSessionCookie(c, session);
     return c.json({ id: personId });
   });
 
@@ -154,16 +174,15 @@ export function createApp({ db, personId, hosts, secret, signer }: AppOptions) {
     }
     await next();
   });
+  const recordLink = <T>(actor: Actor, result: T) =>
+    change(db, actor, async () => ({
+      result,
+      event: { action: "session.link", subjectId: personId },
+    }));
   app.post("/api/local/sign-in-link", async (c) => {
     const phone = c.req.query("for") === "phone";
     const token = phone ? links.createShort() : links.create();
-    return c.json(
-      await change(db, local, async () => ({
-        result: { token },
-        event: { action: "session.link", subjectId: personId },
-      })),
-      201,
-    );
+    return c.json(await recordLink(local, { token }), 201);
   });
   app.get("/api/local/tokens", async (c) => c.json(await listAgentTokens(db)));
   app.post("/api/local/tokens", async (c) => {
@@ -228,6 +247,33 @@ export function createApp({ db, personId, hosts, secret, signer }: AppOptions) {
   });
   app.delete("/api/tokens/:id", async (c) =>
     c.json(await revokeAgentToken(db, c.get("actor"), idOf(c, "active token"))),
+  );
+
+  // auth.DEVICE.1
+  app.get("/api/devices", async (c) => {
+    if (c.get("actor").kind !== "person") {
+      throw forbidden("Only a person can see the devices.");
+    }
+    const list: DeviceList = {
+      devices: await listDevices(db, c.get("sessionId")),
+      canAdd: Boolean(network?.()) && !c.env?.fromNetwork,
+      onThisComputer: !c.env?.fromNetwork,
+    };
+    return c.json(list);
+  });
+  /** Makes the address that signs in one more device. */
+  app.post("/api/devices", async (c) => {
+    const at = network?.();
+    if (!at) {
+      throw forbidden(
+        `Start ${PRODUCT_NAME} with --lan first, so a phone can reach it.`,
+      );
+    }
+    const address = at + signInPath(links.createShort());
+    return c.json(await recordLink(c.get("actor"), { address }), 201);
+  });
+  app.delete("/api/devices/:id", async (c) =>
+    c.json(await removeDevice(db, c.get("actor"), idOf(c, "device"))),
   );
 
   app.get("/api/projects", async (c) => c.json(await listProjects(db)));

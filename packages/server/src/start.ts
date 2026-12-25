@@ -46,10 +46,12 @@ export async function start({
     const signer = await openSigner(db, person.id, folder);
     const secret = newSecret();
     const hosts: string[] = canvasHost ? [canvasHost] : [];
+    let away: { network: string } | undefined;
     const app = createApp({
       db,
       personId: person.id,
       hosts: () => hosts,
+      network: () => away?.network,
       secret,
       signer,
     });
@@ -87,8 +89,8 @@ export async function start({
         network,
         used,
       );
+      away = { network: `http://${network}:${used}` };
     }
-    const away = network && { network: `http://${network}:${used}` };
     await lock.announce({ url, canvas, secret, ...away });
     return { url, close, ...away };
   } catch (error) {

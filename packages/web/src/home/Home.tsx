@@ -9,6 +9,7 @@ import {
 } from "../planFiles.ts";
 import { ThemePicker } from "../theme/ThemePicker.tsx";
 import { Alert, Button, inputClass } from "../ui.tsx";
+import { Devices } from "./Devices.tsx";
 import { Project } from "./Project.tsx";
 import { Tokens } from "./Tokens.tsx";
 
@@ -58,6 +59,7 @@ export function Home() {
             />
           ))}
           {data && <NewProject first={data.length === 0} attempt={attempt} />}
+          {data && <Devices attempt={attempt} />}
           {data && <Tokens attempt={attempt} />}
         </div>
       </main>

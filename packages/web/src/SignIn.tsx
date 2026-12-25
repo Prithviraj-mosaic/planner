@@ -38,6 +38,10 @@ export function SignedOut({ reason }: { reason?: string }) {
         Run <code className="font-mono">{PRODUCT_NAME} start</code> and open the
         link it prints. If it is already running, this prints a new link.
       </p>
+      <p>
+        On a phone, use <strong>Add a phone</strong> on the start page of your
+        computer instead.
+      </p>
     </main>
   );
 }

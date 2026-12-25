@@ -26,8 +26,8 @@ pnpm start     # keep this terminal open
 ```
 
 Open the link it prints. The link works once and keeps that browser signed in
-for 30 days. Run `pnpm start` again for a new link. The server can only be
-reached from your own computer.
+until you have not used it for 30 days. Run `pnpm start` again for a new link.
+The server can only be reached from your own computer.
 
 **To review plans on your phone**, stop the server and start it with:
 
@@ -36,9 +36,13 @@ pnpm start --lan
 ```
 
 It also prints a short address. Type it on your phone, in the same Wi-Fi, within
-10 minutes. It works once and keeps the phone signed in for 30 days. If Windows
-asks, allow Node.js on private networks only. When several networks are found,
-choose one with `--lan 192.168.1.5`.
+10 minutes. It works once. The phone then stays signed in until you have not used
+it for 30 days, so you can bookmark a plan. If Windows asks, allow Node.js on
+private networks only. When several networks are found, choose one with
+`--lan 192.168.1.5`.
+
+The start page lists every phone that is signed in. Press **Add a phone** there
+for a new address, or **Remove** to sign a phone out at once.
 
 The connection to your phone is not encrypted, so someone on the same network
 could read it and act as you in the planner. Only use `--lan` on a network you

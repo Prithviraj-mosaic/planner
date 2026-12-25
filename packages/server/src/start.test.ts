@@ -101,6 +101,7 @@ test("server.LAN.1: another device can sign in once and review, but not act as t
     "/api/local/tokens",
     "/api/%6cocal/tokens",
     "/api/tokens",
+    "/api/devices",
     "/mcp",
   ]) {
     const answer = await post(
