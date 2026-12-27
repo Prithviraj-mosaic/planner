@@ -10,7 +10,7 @@ export const newSecret = () => randomBytes(32).toString("base64url");
 
 const LETTERS = "23456789abcdefghjkmnpqrstuvwxyz";
 
-/** Short enough to type on a phone. Only for something that expires soon. */
+/** Short enough to type on a phone. Only for something that is changed often. */
 export const newCode = () =>
   Array.from({ length: 10 }, () => LETTERS[randomInt(LETTERS.length)]).join("");
 

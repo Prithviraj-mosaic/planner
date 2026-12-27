@@ -34,7 +34,7 @@ export function Devices({ attempt }: DevicesProps) {
   async function remove(device: Device) {
     const question = device.current
       ? "Sign this device out?"
-      : `Remove "${device.name}"? It is signed out at once.`;
+      : `Remove "${device.name}"? It is signed out at once, and the address for phones changes.`;
     if (!window.confirm(question)) return;
     await attempt(async () => {
       await api.removeDevice(device.id);
@@ -79,8 +79,9 @@ export function Devices({ attempt }: DevicesProps) {
       {link && !joined(devices) && (
         <div className="space-y-3 rounded-lg border border-line bg-surface p-4 text-sm">
           <p>
-            On your phone, in the same network, type this address. It works
-            once, within 10 minutes.
+            On your phone, in the same network, type this address. Anyone who
+            has it can sign in, until you stop {PRODUCT_NAME} or remove a
+            device.
           </p>
           <pre className="overflow-x-auto rounded-md border border-line p-2 text-base">
             {link.address}

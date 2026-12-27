@@ -35,18 +35,19 @@ The server can only be reached from your own computer.
 pnpm start --lan
 ```
 
-It also prints a short address. Type it on your phone, in the same Wi-Fi, within
-10 minutes. It works once. The phone then stays signed in until you have not used
-it for 30 days, so you can bookmark a plan. If Windows asks, allow Node.js on
-private networks only. When several networks are found, choose one with
-`--lan 192.168.1.5`.
+It also prints a short address. Type it on your phone, in the same Wi-Fi. It
+works for any number of devices until you stop the server. A phone stays signed
+in until you have not used it for 30 days, also when the server starts again, so
+you can bookmark a plan. If Windows asks, allow Node.js on private networks only.
+When several networks are found, choose one with `--lan 192.168.1.5`.
 
 The start page lists every phone that is signed in. Press **Add a phone** there
-for a new address, or **Remove** to sign a phone out at once.
+to see the address again, or **Remove** to sign a phone out at once. Removing one
+also changes the address, so that phone cannot use it to come back.
 
-The connection to your phone is not encrypted, so someone on the same network
-could read it and act as you in the planner. Only use `--lan` on a network you
-trust. Agents, command line routes and new tokens keep working only on your
+Anyone on your network who has the address can sign in and act as you in the
+planner. The connection is not encrypted, so others on the network could also
+read it. Only use `--lan` on a network you trust. Agents, command line routes and new tokens keep working only on your
 computer.
 
 To look around first, create a project, press **Import** and choose

@@ -3,42 +3,43 @@ import { and, desc, eq, gt, isNotNull } from "drizzle-orm";
 import { type Actor, change } from "./audit.ts";
 import type { Database } from "./database.ts";
 import { notFound, Problem } from "./problem.ts";
-import { hashSecret, newCode, newSecret } from "./secrets.ts";
+import { hashSecret, newCode, newSecret, sameSecret } from "./secrets.ts";
 import { sessions } from "./tables.ts";
 
 /** How long a browser stays signed in after it was last used. */
 export const SESSION_DAYS = 30;
 /** Use is written down only this often, so reading stays quick. */
 const NOTE_USE_EVERY = 5 * 60 * 1000;
-export const SHORT_LINK_MINUTES = 10;
 
 // auth.PERSON.1
-/** Links that sign a browser in once. They are forgotten on restart. */
+/** Links that sign a browser in. They are forgotten on restart. */
 export class SignInLinks {
-  /** When each link stops working, by the hash of its token. */
-  #unused = new Map<string, number>();
+  /** Links that work once, by the hash of their token. */
+  #unused = new Set<string>();
+  #phone = newCode();
 
   create(): string {
     const token = newSecret();
-    this.#unused.set(hashSecret(token), Number.POSITIVE_INFINITY);
+    this.#unused.add(hashSecret(token));
     return token;
   }
 
-  // server.LAN.1
-  /** A link that can be typed. It is easier to guess, so it expires. */
-  createShort(): string {
-    const token = newCode();
-    const expires = Date.now() + SHORT_LINK_MINUTES * 60 * 1000;
-    this.#unused.set(hashSecret(token), expires);
-    return token;
+  // auth.DEVICE.2
+  /** The code for phones. It works again and again until it is changed. */
+  get phone(): string {
+    return this.#phone;
   }
 
-  /** Takes the link out of use. Returns false if it was not usable. */
+  /** Makes the old code useless, so a removed phone cannot come back. */
+  changePhone() {
+    this.#phone = newCode();
+  }
+
+  /** Returns false if the link does not work. Most links work only once. */
   use(token: string): boolean {
-    const hash = hashSecret(token);
-    const expires = this.#unused.get(hash) ?? 0;
-    this.#unused.delete(hash);
-    return Date.now() < expires;
+    return (
+      sameSecret(token, this.#phone) || this.#unused.delete(hashSecret(token))
+    );
   }
 }
 

@@ -41,7 +41,7 @@ async function printLink() {
   const phone = await phoneLink();
   if (phone) {
     console.log("On your phone, in the same network, type this address.");
-    console.log("It works once, within 10 minutes:");
+    console.log("Anyone who has it can sign in until you stop the server:");
     console.log(`  ${phone}\n`);
   }
   return phone;

@@ -380,7 +380,15 @@ test("auth.DEVICE.1: a phone stays signed in while it is used, and is listed onc
   expect(again.headers.get("set-cookie")).toBeNull();
 
   const id = (await list(phone)).devices[0]?.id;
+  const address = async () =>
+    (await send("POST", "/api/devices")).body.address as string;
+  const known = await address();
+  expect(await address()).toBe(known);
   expect((await send("DELETE", `/api/devices/${id}`)).status).toBe(200);
+  // auth.DEVICE.2: the removed phone may still know the old address.
+  expect(await address()).not.toBe(known);
+  const back = { token: known.split("#")[1] };
+  expect((await request("POST", "/api/sign-in", phone, back)).status).toBe(401);
   expect((await request("GET", "/api/projects", phone)).status).toBe(401);
   expect((await send("DELETE", `/api/devices/${id}`)).status).toBe(404);
 });

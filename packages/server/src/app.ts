@@ -181,7 +181,7 @@ export function createApp({
     }));
   app.post("/api/local/sign-in-link", async (c) => {
     const phone = c.req.query("for") === "phone";
-    const token = phone ? links.createShort() : links.create();
+    const token = phone ? links.phone : links.create();
     return c.json(await recordLink(local, { token }), 201);
   });
   app.get("/api/local/tokens", async (c) => c.json(await listAgentTokens(db)));
@@ -261,7 +261,7 @@ export function createApp({
     };
     return c.json(list);
   });
-  /** Makes the address that signs in one more device. */
+  /** Shows the address that signs in other devices. */
   app.post("/api/devices", async (c) => {
     const at = network?.();
     if (!at) {
@@ -269,12 +269,14 @@ export function createApp({
         `Start ${PRODUCT_NAME} with --lan first, so a phone can reach it.`,
       );
     }
-    const address = at + signInPath(links.createShort());
+    const address = at + signInPath(links.phone);
     return c.json(await recordLink(c.get("actor"), { address }), 201);
   });
-  app.delete("/api/devices/:id", async (c) =>
-    c.json(await removeDevice(db, c.get("actor"), idOf(c, "device"))),
-  );
+  app.delete("/api/devices/:id", async (c) => {
+    const removed = await removeDevice(db, c.get("actor"), idOf(c, "device"));
+    links.changePhone();
+    return c.json(removed);
+  });
 
   app.get("/api/projects", async (c) => c.json(await listProjects(db)));
   app.post("/api/projects", async (c) => {

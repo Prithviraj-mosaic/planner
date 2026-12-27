@@ -30,6 +30,14 @@ test("auth.DEVICE.1: a phone is added and removed on the start page", async ({
     const address = await list.locator("pre").textContent();
     expect(address).toMatch(/^http:\/\/127\.0\.0\.2:\d+\/sign-in#\w{10}$/);
 
+    // auth.DEVICE.2: it is the same address for every device.
+    const tablet = await (await browser.newContext(signedOut)).newPage();
+    await tablet.goto(address ?? "");
+    await expect(tablet.getByRole("region", { name: "Phones" })).toBeVisible();
+    await tablet.context().close();
+    await list.getByRole("button", { name: "Add a phone" }).click();
+    await expect(list.locator("pre")).toHaveText(address ?? "");
+
     const phone = await (
       await browser.newContext({ ...devices["Pixel 7"], ...signedOut })
     ).newPage();
@@ -45,9 +53,11 @@ test("auth.DEVICE.1: a phone is added and removed on the start page", async ({
     await expect(own).toBeVisible();
 
     computer.on("dialog", (dialog) => dialog.accept());
-    await list.getByRole("button", { name: /^Remove/ }).click();
+    await list
+      .getByRole("button", { name: "Remove Android phone, Chrome" })
+      .click();
     await expect(list.getByText("Android phone, Chrome")).toHaveCount(0);
-    await phone.reload();
+    await phone.goto(address ?? "");
     await expect(phone.getByText("Sign in from the terminal")).toBeVisible();
   } finally {
     const stopped = once(server, "exit");
