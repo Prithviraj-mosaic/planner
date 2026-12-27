@@ -5,7 +5,7 @@ import {
   type TermSuggestion,
 } from "@planner/schema";
 import { useQuery } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api } from "../api.ts";
 import { Button, inputClass } from "../ui.tsx";
 
@@ -22,6 +22,9 @@ type GlossaryPanelProps = {
   terms: GlossaryTerm[];
   suggestions: TermSuggestion[];
   actions: GlossaryActions;
+  /** The term that was followed to get here. A new object follows it again. */
+  opened: { id: string } | null;
+  onBack: () => void;
 };
 
 // glossary.VIEW.1
@@ -30,10 +33,22 @@ export function GlossaryPanel({
   terms,
   suggestions,
   actions,
+  opened,
+  onBack,
 }: GlossaryPanelProps) {
+  const entry = useRef<HTMLLIElement>(null);
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  // glossary.VIEW.2
+  useEffect(() => {
+    if (!opened) return;
+    setQuery(""); // The search could hide it.
+    requestAnimationFrame(() => {
+      entry.current?.focus({ preventScroll: true });
+      entry.current?.scrollIntoView({ block: "nearest" });
+    });
+  }, [opened]);
   const wanted = nameKey(query);
   const found = terms.filter(({ term, meaning, otherNames }) =>
     [term, meaning, ...otherNames].some((text) =>
@@ -45,6 +60,7 @@ export function GlossaryPanel({
       aria-label="Glossary"
       className="w-80 shrink-0 phone:shrink space-y-4 overflow-y-auto border-l border-line p-4"
     >
+      {opened && <Button onClick={onBack}>Back to details</Button>}
       <div className="flex items-center justify-between">
         <h2 className="font-semibold">Glossary</h2>
         {!adding && <Button onClick={() => setAdding(true)}>Add term</Button>}
@@ -61,8 +77,8 @@ export function GlossaryPanel({
       )}
       {terms.length === 0 ? (
         <p className="text-sm text-muted">
-          No terms yet. Add words that may be unclear on a first read. They are
-          underlined in every plan of this project.
+          No terms yet. Add words that may be unclear on a first read. They
+          become links in every plan of this project.
         </p>
       ) : (
         <input
@@ -79,7 +95,16 @@ export function GlossaryPanel({
       )}
       <ul className="space-y-4 text-sm">
         {found.map((term) => (
-          <li key={term.id}>
+          <li
+            key={term.id}
+            ref={opened?.id === term.id ? entry : undefined}
+            tabIndex={-1}
+            className={
+              opened?.id === term.id
+                ? "-mx-2 rounded-md bg-selected p-2"
+                : undefined
+            }
+          >
             {editing === term.id ? (
               <TermForm
                 action="Save"

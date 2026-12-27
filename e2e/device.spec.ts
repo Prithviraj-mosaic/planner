@@ -7,6 +7,7 @@ import { devices, expect, test } from "@playwright/test";
 test("auth.DEVICE.1: a phone is added and removed on the start page", async ({
   browser,
 }, info) => {
+  test.slow(); // It starts a second planner, with a new database.
   const folder = info.outputPath("data");
   const server = spawn(process.execPath, ["e2e/networkServer.ts", folder], {
     stdio: ["ignore", "pipe", "inherit"],

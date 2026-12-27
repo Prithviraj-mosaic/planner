@@ -20,6 +20,7 @@
   --color-control: var(--control);
   --color-edge: var(--edge);
   --color-accent: var(--accent);
+  --color-link: var(--link);
   --color-badge: var(--badge);
   --color-on-badge: var(--on-badge);
   --color-danger: var(--danger);
@@ -62,6 +63,7 @@
     --control: #8c857f;
     --edge: #8c857f;
     --accent: #155dfc;
+    --link: #1450e0;
     --badge: #155dfc;
     --on-badge: #ffffff;
     --danger: #ffe2e2;
@@ -102,6 +104,7 @@
     --control: #79716b;
     --edge: #8c857f;
     --accent: #51a2ff;
+    --link: #51a2ff;
     --badge: #155dfc;
     --on-badge: #ffffff;
     --danger: #460809;
@@ -142,6 +145,7 @@
     --control: #ffffff;
     --edge: #ffffff;
     --accent: #ffd400;
+    --link: #ffd400;
     --badge: #ffd400;
     --on-badge: #000000;
     --danger: #5c0000;

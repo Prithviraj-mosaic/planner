@@ -125,3 +125,69 @@ test("glossary.AGENT.1: a suggestion explains nothing until it is accepted", asy
   await page.getByRole("button", { name: "Glossary" }).click();
   await expect(word.first()).toBeVisible();
 });
+
+test("glossary.VIEW.2: a term is followed like a link, and nothing typed is lost", async ({
+  page,
+}) => {
+  await open(page);
+  await page.getByRole("button", { name: "Glossary" }).click();
+  await add(page, "Kafka", "Stores messages in order. ".repeat(30));
+  await add(page, "Partition", "One ordered part of a topic.");
+  await panel(page).getByRole("searchbox").fill("ordered part");
+  await page.getByRole("button", { name: "Glossary" }).click();
+
+  const topic = nodes(page).filter({ hasText: "Kafka topic" });
+  await topic.click();
+  const details = page.getByRole("complementary", { name: "Details" });
+  await details.getByLabel("New comment").fill("Half a thought");
+  await topic.getByRole("button", { name: "Steps of" }).click();
+  const word = topic.getByRole("button", { name: "Partition", exact: true });
+  const entry = (text: string) =>
+    panel(page).getByRole("listitem").filter({ hasText: text });
+  await word.click();
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await expect(entry("One ordered part")).toBeFocused();
+  await panel(page).getByRole("button", { name: "Back to details" }).click();
+  await expect(details.getByLabel("New comment")).toHaveValue("Half a thought");
+
+  await word.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("tooltip")).toContainText("One ordered part");
+  await page.keyboard.press("Enter");
+  await expect(entry("One ordered part")).toBeFocused();
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 360, height: 740 }, hasTouch: true });
+
+  test("glossary.VIEW.2: a tap shows the card, and a tap on the card opens the entry", async ({
+    page,
+  }) => {
+    await open(page);
+    const id = page.url().split("/").pop();
+    const view = await (await page.request.get(`/api/plans/${id}`)).json();
+    await page.request.post(`/api/projects/${view.project.id}/glossary`, {
+      data: { term: "Partition", meaning: "One ordered part.", otherNames: [] },
+    });
+    await page.reload();
+    const topic = nodes(page).filter({ hasText: "Kafka topic" });
+    await topic.getByRole("button", { name: "Steps of" }).tap();
+    const word = topic.getByRole("button", { name: "Partition", exact: true });
+    const card = page.getByRole("tooltip");
+    await word.tap();
+    await expect(card).toContainText("One ordered part.");
+    const box = await card.boundingBox();
+    expect(box?.x).toBeGreaterThanOrEqual(0);
+    expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(360);
+    await page.getByRole("heading", { level: 1 }).tap();
+    await expect(card).toHaveCount(0);
+    await word.tap();
+    await card.tap();
+    await expect(panel(page)).toContainText("One ordered part.");
+    await page.getByRole("button", { name: "Back to details" }).tap();
+    await expect(
+      page.getByRole("complementary", { name: "Details" }),
+    ).toBeVisible();
+  });
+});
