@@ -1,5 +1,5 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -64,6 +64,30 @@ test("agent.INIT.1, agent.HOOK.1: a new repository starts without edits allowed"
   expect(answer.permissionDecisionReason).toContain("no approved plan");
 });
 
+test("agent.TOKEN.1: Claude Code can sign in with the token from .env", async () => {
+  const { stdout } = await run("token", "create", "From a file");
+  const repository = join(folder, "with-env");
+  await mkdir(repository);
+  await writeFile(join(repository, ".env"), `PLANNER_TOKEN=${stdout.trim()}\n`);
+  const url = `${printed.match(/running at (\S+)/)?.[1]}/mcp`;
+  const helper = await promisify(execFile)(
+    process.execPath,
+    [bin, "hook", "mcp-headers"],
+    { cwd: repository, env: { ...env, CLAUDE_CODE_MCP_SERVER_URL: url } },
+  );
+  const response = await fetch(url, {
+    method: "POST",
+    headers: {
+      ...JSON.parse(helper.stdout),
+      accept: "application/json, text/event-stream",
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+  });
+  expect(response.status).toBe(200);
+  expect(await response.text()).toContain("get_plan");
+});
+
 test("backup.DATA.1: a running server is backed up, and the key only when asked", async () => {
   const read = (...path: string[]) => readFile(join(folder, ...path), "utf8");
   const plain = join(folder, "plain.json");
@@ -97,7 +121,8 @@ test("auth.AGENT.1: a token is created, listed and revoked", async () => {
   const list = (await run("token", "list")).stdout;
   expect(list).toContain("Claude Code  (active");
   expect(list).not.toContain(token);
-  await run("token", "revoke", list.split(" ")[0] ?? "");
+  const [, id = ""] = list.match(/^(\S+) {2}Claude Code/m) ?? [];
+  await run("token", "revoke", id);
   expect(await status()).toBe(401);
   await expect(run("token", "revoke", "nonsense")).rejects.toThrow("not found");
 });

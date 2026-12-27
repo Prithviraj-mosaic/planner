@@ -7,3 +7,8 @@ coverage/
 test-results/
 playwright-report/
 reports/
+
+# Holds tokens.
+.env
+.env.*
+!.env.example

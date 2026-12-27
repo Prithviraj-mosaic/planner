@@ -5,13 +5,13 @@ import { PRODUCT_NAME } from "@planner/schema/product";
 import { DEFAULT_PORT, dataFolder, findRunning } from "@planner/server";
 import { ask } from "./local.ts";
 import { git, PROJECT_FILE, projectIn, readIfThere } from "./repository.ts";
+import { ownFolder, TOKEN, tokenInFiles } from "./token.ts";
 
 type Project = { id: string; name: string };
 type Json = Record<string, unknown>;
 type HookGroup = { hooks?: { args?: string[] }[] };
 
 const SKILL = "visual-plan/SKILL.md";
-const TOKEN = `${PRODUCT_NAME.toUpperCase()}_TOKEN`;
 const bin = fileURLToPath(new URL("./bin.ts", import.meta.url));
 
 /** Says whether an object from someone else's file can be added to. */
@@ -43,14 +43,20 @@ function editJson(
   return `${JSON.stringify(next, null, indent)}\n`;
 }
 
-/** Adds the server, unless there is already one with this name. */
+/** Prints the token from a .env file. A computer without it still connects. */
+const headersHelper = `${PRODUCT_NAME} hook mcp-headers || echo {}`;
+
+/** Adds the server. One that is already there only learns to read .env. */
 const withServer = (file: string, url: string) => (json: Json) => {
   const servers = part(json, "mcpServers", file);
-  if (servers[PRODUCT_NAME]) return json;
+  const headers = { Authorization: `Bearer \${${TOKEN}}` };
+  const old = servers[PRODUCT_NAME] as Json | undefined;
+  // Someone who signs in another way has other headers, which stay.
+  const isOurs = JSON.stringify(old?.headers) === JSON.stringify(headers);
+  if (old && (old.headersHelper || !isOurs)) return json;
   const server = {
-    type: "http",
-    url: `${url}/mcp`,
-    headers: { Authorization: `Bearer \${${TOKEN}}` },
+    ...(old ?? { type: "http", url: `${url}/mcp`, headers }),
+    headersHelper,
   };
   return { ...json, mcpServers: { ...servers, [PRODUCT_NAME]: server } };
 };
@@ -125,7 +131,11 @@ async function findProject(
  * Connects a repository to the planner and to Claude Code. Reads every file
  * before it writes any, so a file it cannot read leaves nothing half done.
  */
-export async function init(place: string, wanted?: string): Promise<string[]> {
+export async function init(
+  place: string,
+  wanted?: string,
+  own = ownFolder,
+): Promise<string[]> {
   const top = await git(resolve(place), "rev-parse", "--show-toplevel");
   if (!top) throw new Error(`${resolve(place)} is not in a Git repository.`);
   const root = resolve(top);
@@ -197,14 +207,16 @@ export async function init(place: string, wanted?: string): Promise<string[]> {
       `Run this again while ${PRODUCT_NAME} is running, so approved plans can be saved here.`,
     );
   }
-  if (!process.env[TOKEN]) {
+  if (!process.env[TOKEN] && !(await tokenInFiles(root, own))) {
     said.push(
       "",
       `${TOKEN} is not set, so Claude Code cannot sign in yet. Make a token with: ${PRODUCT_NAME} token create "Claude Code"`,
-      process.platform === "win32"
-        ? `Then run: setx ${TOKEN} "<the token>", and open a new terminal.`
-        : `Then add to your shell profile: export ${TOKEN}="<the token>", and open a new terminal.`,
+      `Then add this line to ${join(own, ".env")}: ${TOKEN}=<the token>`,
     );
+  }
+  const hasFile = (await readIfThere(join(root, ".env"))) !== null;
+  if (hasFile && (await git(root, "check-ignore", ".env")) === null) {
+    said.push("", "Add .env to .gitignore, so no token is committed.");
   }
   return said;
 }
