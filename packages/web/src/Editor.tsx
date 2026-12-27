@@ -96,6 +96,7 @@ export function Editor({ view, onReload }: EditorProps) {
   const [problem, setProblem] = useState<string | null>(null);
   const [asText, setAsText] = useState(false);
   const [showGlossary, setShowGlossary] = useState(false);
+  const [openedTerm, setOpenedTerm] = useState<{ id: string } | null>(null);
   const [comparing, setComparing] = useState(false);
   const narrow = useNarrow();
   const [outlineOpen, setOutlineOpen] = usePanel("outline");
@@ -271,6 +272,13 @@ export function Editor({ view, onReload }: EditorProps) {
     if (narrow) setOutlineOpen(false);
   }
 
+  // glossary.VIEW.2
+  function openTerm({ id }: GlossaryTerm) {
+    setOpenedTerm({ id });
+    setShowGlossary(true);
+    setSideOpen(true);
+  }
+
   const textButton = (
     <Button onClick={() => setAsText(!asText)} disabled={comparing}>
       {asText ? "Show graph" : "Show text"}
@@ -281,6 +289,7 @@ export function Editor({ view, onReload }: EditorProps) {
       aria-pressed={showGlossary && sideOpen}
       disabled={asText || comparing}
       onClick={() => {
+        setOpenedTerm(null);
         // Also opens the panel it is in, when that is hidden.
         setShowGlossary(!sideOpen || !showGlossary);
         setSideOpen(true);
@@ -473,7 +482,7 @@ export function Editor({ view, onReload }: EditorProps) {
           </pre>
         </main>
       ) : (
-        <GlossaryProvider terms={terms}>
+        <GlossaryProvider terms={terms} onOpen={openTerm}>
           <div className="relative flex min-h-0 flex-1">
             <SidePanel
               side="left"
@@ -508,8 +517,10 @@ export function Editor({ view, onReload }: EditorProps) {
               open={sideOpen}
               onChange={setSideOpen}
             >
-              {showGlossary ? (
+              {showGlossary && (
                 <GlossaryPanel
+                  opened={openedTerm}
+                  onBack={() => setShowGlossary(false)}
                   terms={terms}
                   suggestions={suggestions}
                   actions={{
@@ -523,7 +534,9 @@ export function Editor({ view, onReload }: EditorProps) {
                     dismiss: ({ id }) => attempt(() => api.dismissTerm(id)),
                   }}
                 />
-              ) : (
+              )}
+              {/* Only hidden, so a half-written comment is not lost. */}
+              <div className={showGlossary ? "hidden" : "contents"}>
                 <Details
                   plan={plan}
                   selected={selected}
@@ -543,7 +556,7 @@ export function Editor({ view, onReload }: EditorProps) {
                       attempt(() => api.resolve(id, resolved)),
                   }}
                 />
-              )}
+              </div>
             </SidePanel>
           </div>
         </GlossaryProvider>

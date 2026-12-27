@@ -37,6 +37,7 @@ const text: [string, string][] = [
     (back): [string, string][] => [
       ["ink", back],
       ["muted", back],
+      ["link", back],
     ],
   ),
   ["on-badge", "badge"],

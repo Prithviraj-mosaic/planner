@@ -109,8 +109,9 @@ the code must do. Each step has an ID, such as `orders.EMAIL.1`.
   restore it later.
 - **To remove a project**, press **Delete** next to its name. Nothing changes in
   your repository. Run `init` there again to bring the project back.
-- **To look up a word**, open the **Glossary**. Claude Code can suggest terms, and
-  you decide which ones to keep.
+- **To look up a word**, point at it when it is a link, or tap it on a phone.
+  Follow the link for the whole entry, or open the **Glossary**. Claude Code can
+  suggest terms, and you decide which ones to keep.
 
 ### 5. Approve it
 
