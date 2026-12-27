@@ -125,7 +125,7 @@ token
     });
     console.log(answer.token);
     console.error(
-      `This is the only time the token for "${name}" is shown. Keep it in the ${PRODUCT_NAME.toUpperCase()}_TOKEN environment variable, not in a file you commit.`,
+      `This is the only time the token for "${name}" is shown. Keep it as ${PRODUCT_NAME.toUpperCase()}_TOKEN in a .env file that Git ignores, or in an environment variable.`,
     );
   });
 
@@ -191,16 +191,28 @@ program
     if (!(await check(folder, options))) process.exitCode = 1;
   });
 
-// agent.HOOK.1
-program
+const hook = program
   .command("hook")
-  .description("Checks that Claude Code runs on its own.")
+  .description("What Claude Code runs on its own.");
+
+// agent.HOOK.1
+hook
   .command("pre-edit")
   .description("Decide on an edit, given as JSON on standard input.")
   .action(async () => {
     const { preEdit } = await import("./hook.ts");
     const answer = await preEdit(await text(process.stdin));
     if (answer) console.log(JSON.stringify(answer));
+  });
+
+// agent.TOKEN.1
+hook
+  .command("mcp-headers")
+  .description("Print the sign-in header, with the token from a .env file.")
+  .action(async () => {
+    const { mcpHeaders } = await import("./token.ts");
+    const url = process.env.CLAUDE_CODE_MCP_SERVER_URL;
+    console.log(JSON.stringify(await mcpHeaders(process.cwd(), url)));
   });
 
 try {

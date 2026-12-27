@@ -17,6 +17,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { check } from "./check.ts";
 import { preEdit } from "./hook.ts";
 import { init } from "./init.ts";
+import { mcpHeaders } from "./token.ts";
 
 const run = promisify(execFile);
 const PROJECT = "11111111-2222-4333-8444-555555555555";
@@ -146,6 +147,7 @@ test("agent.INIT.1: a second run changes nothing", async () => {
         type: "http",
         url: `${url}/mcp`,
         headers: { Authorization: `Bearer \${PLANNER_TOKEN}` },
+        headersHelper: "planner hook mcp-headers || echo {}",
       },
     },
   });
@@ -169,7 +171,7 @@ test("agent.INIT.1: settings that are already there stay", async () => {
     '{\n\t"mcpServers": {\n\t\t"mine": { "command": "x" }\n\t}\n}\n',
   );
   await writeFile(join(repo, ...(files[3] ?? "").split("/")), "My own skill.");
-  const said = (await init(repo)).join("\n");
+  const said = (await init(repo, undefined, folder)).join("\n");
   const [, mcp = "", settings = "", skill] = await readAll();
   expect(JSON.parse(mcp).mcpServers.mine).toEqual({ command: "x" });
   expect(JSON.parse(mcp).mcpServers.planner.type).toBe("http");
@@ -185,6 +187,50 @@ test("agent.INIT.1: settings that are already there stay", async () => {
   expect(skill).toBe("My own skill.");
   expect(said).toContain("differs from the one");
   expect(said).toContain("PLANNER_TOKEN is not set");
+});
+
+test("agent.TOKEN.1: the token comes from .env, the repository first, and stays here", async () => {
+  const url = "http://127.0.0.1:4317/mcp";
+  const headers = (at?: string) => mcpHeaders(repo, at, folder);
+  expect(await headers(url)).toEqual({});
+  await writeFile(join(folder, ".env"), 'A=1\r\nPLANNER_TOKEN="shared"\r\n');
+  expect(await headers(url)).toEqual({ Authorization: "Bearer shared" });
+  await writeFile(join(repo, ".env"), "\uFEFFPLANNER_TOKEN=own # mine\n");
+  expect(await headers(url)).toEqual({ Authorization: "Bearer own" });
+  for (const other of [
+    undefined,
+    "http://evil.test/mcp",
+    "http://127.0.0.1@evil.test/mcp",
+    "http://127.0.0.1.evil.test/mcp",
+  ]) {
+    expect(await headers(other)).toEqual({});
+  }
+});
+
+test("agent.TOKEN.1: init teaches an older connection to read .env, but not a changed one", async () => {
+  await serve({ allowed: true, reason: "" });
+  await writeFile(join(repo, ".env"), "PLANNER_TOKEN=own\n");
+  const old = {
+    type: "http",
+    url: "http://127.0.0.1:4400/mcp",
+    headers: { Authorization: `Bearer \${PLANNER_TOKEN}` },
+  };
+  const after = async (planner: object) => {
+    const text = JSON.stringify({ mcpServers: { planner } });
+    await writeFile(join(repo, ".mcp.json"), text);
+    const said = (await init(repo, undefined, folder)).join("\n");
+    const [, mcp = ""] = await readAll();
+    return { said, planner: JSON.parse(mcp).mcpServers.planner };
+  };
+  const { said, planner } = await after(old);
+  expect(planner).toEqual({
+    ...old,
+    headersHelper: expect.stringContaining("mcp-headers"),
+  });
+  expect(said).not.toContain("is not set");
+  expect(said).toContain("Add .env to .gitignore");
+  const mine = { ...old, headers: { Authorization: `Bearer \${OTHER}` } };
+  expect((await after(mine)).planner).toEqual(mine);
 });
 
 test("agent.INIT.1: a file it cannot read stops everything", async () => {

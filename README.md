@@ -47,8 +47,8 @@ also changes the address, so that phone cannot use it to come back.
 
 Anyone on your network who has the address can sign in and act as you in the
 planner. The connection is not encrypted, so others on the network could also
-read it. Only use `--lan` on a network you trust. Agents, command line routes and new tokens keep working only on your
-computer.
+read it. Only use `--lan` on a network you trust. Agents, command line routes and
+new tokens keep working only on your computer.
 
 To look around first, create a project, press **Import** and choose
 `examples/notifications.json` from this repository.
@@ -56,7 +56,23 @@ To look around first, create a project, press **Import** and choose
 ### 2. Connect your repository
 
 On the start page, go to **Agent tokens** and press **Create token**. The token is
-shown only once, in a command that saves it as an environment variable:
+shown only once. Put it in a file called `.env` in the folder of the planner:
+
+```sh
+PLANNER_TOKEN=<the token>
+```
+
+That token works for every repository you connect. A `.env` file in a repository
+comes first, if you want another token there. Make sure Git ignores it. This
+needs the `planner` command to work in every folder. On Windows, save this as
+`planner.bat` in a folder that is in your `PATH`:
+
+```bat
+@echo off
+node "C:\path\to\the\planner\packages\cli\src\bin.ts" %*
+```
+
+Without that command, use an environment variable, as the start page shows:
 
 ```sh
 setx PLANNER_TOKEN "<the token>"      # Windows
@@ -180,7 +196,7 @@ itself. The job uses Node 26 from this step on.
 
 | Problem | What to do |
 | --- | --- |
-| Claude Code has no `planner` tools | Check that `pnpm start` is running and `PLANNER_TOKEN` is set, then restart Claude Code from a new terminal |
+| Claude Code has no `planner` tools | Check that `pnpm start` is running and `PLANNER_TOKEN` is in `.env`, then connect again with `/mcp`. After changing an environment variable, restart Claude Code from a new terminal |
 | Every edit asks for permission, because the planner is not running | Run `pnpm start` |
 | Edits are refused | Approve the newest version of the plan |
 | The canvas does not show a new version | Reload the page |
