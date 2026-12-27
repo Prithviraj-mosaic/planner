@@ -254,6 +254,9 @@ export const sessions = pgTable("sessions", {
   tokenHash: text().notNull().unique(),
   createdAt: createdAt(),
   expiresAt: timestamp({ withTimezone: true }).notNull(),
+  /** What it is called in the list. Empty for browsers on this computer. */
+  device: text(),
+  lastUsedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
 });
 
 // glossary.AGENT.1

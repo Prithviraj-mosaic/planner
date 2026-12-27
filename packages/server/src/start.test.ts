@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
 import { findRunning } from "./lock.ts";
 import { isPrivate, networkAddress } from "./network.ts";
 import { SignInLinks } from "./signIn.ts";
@@ -71,7 +71,7 @@ test("server.START.1: the canvas is served with the API", async () => {
   expect((await fetch(`${url}/api/nothing`)).status).toBe(401);
 });
 
-test("server.LAN.1: another device can sign in once and review, but not act as this computer", async () => {
+test("server.LAN.1: another device can sign in and review, but not act as this computer", async () => {
   // Stands in for a network address, and needs no opening in a firewall.
   const { url, network = "" } = await run(undefined, "127.0.0.2");
   expect(network).toBe(url.replace("127.0.0.1", "127.0.0.2"));
@@ -87,9 +87,6 @@ test("server.LAN.1: another device can sign in once and review, but not act as t
   expect((await fetch(`${network}/api/projects`)).status).toBe(401);
   const signedIn = await post(`${network}/api/sign-in`, {}, { token });
   const cookie = signedIn.headers.get("set-cookie")?.split(";")[0] ?? "";
-  expect((await post(`${network}/api/sign-in`, {}, { token })).status).toBe(
-    401,
-  );
   const mine = { headers: { cookie } };
   expect((await fetch(`${network}/api/projects`, mine)).status).toBe(200);
   expect(
@@ -101,6 +98,7 @@ test("server.LAN.1: another device can sign in once and review, but not act as t
     "/api/local/tokens",
     "/api/%6cocal/tokens",
     "/api/tokens",
+    "/api/devices",
     "/mcp",
   ]) {
     const answer = await post(
@@ -124,18 +122,14 @@ test("server.LAN.1: only a private address of this computer can be opened", asyn
   }
 });
 
-test("server.LAN.1: a link for a phone stops working after ten minutes", () => {
-  vi.useFakeTimers();
-  try {
-    const links = new SignInLinks();
-    const [early, late] = [links.createShort(), links.createShort()];
-    const normal = links.create();
-    vi.advanceTimersByTime(9 * 60 * 1000);
-    expect(links.use(early)).toBe(true);
-    vi.advanceTimersByTime(2 * 60 * 1000);
-    expect(links.use(late)).toBe(false);
-    expect(links.use(normal)).toBe(true);
-  } finally {
-    vi.useRealTimers();
-  }
+test("auth.DEVICE.2: the code for phones works until it is changed", () => {
+  const links = new SignInLinks();
+  const [code, normal] = [links.phone, links.create()];
+  expect([links.use(code), links.use(code)]).toEqual([true, true]);
+  expect([links.use(normal), links.use(normal)]).toEqual([true, false]);
+  links.changePhone();
+  expect(links.use(code)).toBe(false);
+  expect(links.use(links.phone)).toBe(true);
+  // A planner that starts again has another code.
+  expect(new SignInLinks().use(links.phone)).toBe(false);
 });

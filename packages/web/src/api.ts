@@ -3,6 +3,7 @@ import type {
   ApiProblem,
   ApprovalAnswer,
   AuditEvent,
+  DeviceList,
   GlossaryTerm,
   NewTerm,
   Person,
@@ -66,6 +67,9 @@ export const api = {
   createToken: (name: string) =>
     send<{ token: string }>("POST", "/tokens", { name }),
   revokeToken: (id: string) => send("DELETE", `/tokens/${id}`),
+  devices: () => send<DeviceList>("GET", "/devices"),
+  addDevice: () => send<{ address: string }>("POST", "/devices"),
+  removeDevice: (id: string) => send("DELETE", `/devices/${id}`),
   projects: () => send<ProjectSummary[]>("GET", "/projects"),
   createProject: (name: string) => send<Created>("POST", "/projects", { name }),
   renameProject: (id: string, name: string) =>

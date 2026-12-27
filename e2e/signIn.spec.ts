@@ -20,6 +20,11 @@ test("auth.PERSON.1: the link signs a browser in, and works once", async ({
   await page.reload();
   await expect(heading).toHaveText("planner");
 
+  // auth.DEVICE.2: a bookmark of it still opens the app here.
+  await page.goto("about:blank");
+  await page.goto(link);
+  await expect(heading).toHaveText("planner");
+
   const other = await browser.newContext({
     storageState: { cookies: [], origins: [] },
   });

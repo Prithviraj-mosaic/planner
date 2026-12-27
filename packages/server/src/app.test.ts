@@ -5,11 +5,12 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import {
   type AuditEvent,
+  type DeviceList,
   type PlanView,
   type ProjectSummary,
   parsePlanFile,
 } from "@planner/schema";
-import { eq, sql } from "drizzle-orm";
+import { eq, isNotNull, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import example from "../../../examples/notifications.json" with {
   type: "json",
@@ -22,7 +23,7 @@ import { approveRevision } from "./plans.ts";
 import { localPerson } from "./projects.ts";
 import { connectFolder, tracePlan } from "./repository.ts";
 import { hashSecret } from "./secrets.ts";
-import { createSession } from "./signIn.ts";
+import { createSession, deviceName } from "./signIn.ts";
 import { openSigner, type Signer } from "./signing.ts";
 import { agentTokens, auditEvents, sessions } from "./tables.ts";
 
@@ -49,6 +50,7 @@ beforeAll(async () => {
     db,
     personId: me.id,
     hosts: () => [HOST],
+    network: () => "http://192.168.1.5:4317",
     secret: SECRET,
     signer,
   });
@@ -316,6 +318,116 @@ const newToken = async (): Promise<{ id: string; token: string }> =>
   (await send("POST", "/api/local/tokens", { name: "Claude Code" }, local))
     .body;
 
+const newDevice = async (): Promise<string> => {
+  const token = await createSession(db, me.id, { device: "Android phone" });
+  const [row] = await db
+    .select()
+    .from(sessions)
+    .where(eq(sessions.tokenHash, hashSecret(token)));
+  return row?.id ?? "";
+};
+
+test("auth.DEVICE.1: a phone stays signed in while it is used, and is listed once", async () => {
+  const request = (method: string, path: string, cookie = "", body?: object) =>
+    app.request(
+      path,
+      {
+        method,
+        headers: {
+          host: HOST,
+          cookie,
+          "user-agent": "Mozilla/5.0 (Linux; Android 10; K) Chrome/140 Mobile",
+          "content-type": "application/json",
+        },
+        ...(body && { body: JSON.stringify(body) }),
+      },
+      { fromNetwork: true },
+    );
+  const signIn = async (old?: string) => {
+    const made = (await send("POST", "/api/devices")).body.address as string;
+    expect(made).toMatch(/^http:\/\/192\.168\.1\.5:4317\/sign-in#\w{10}$/);
+    const token = made.split("#")[1];
+    const answer = await request("POST", "/api/sign-in", old, { token });
+    return answer.headers.get("set-cookie")?.split(";")[0] ?? "";
+  };
+  const list = async (from: string) => {
+    const answer = await request("GET", "/api/devices", from);
+    return (await answer.json()) as DeviceList;
+  };
+  await db.delete(sessions).where(isNotNull(sessions.device));
+  const phone = await signIn(await signIn());
+  expect(await list(phone)).toMatchObject({
+    devices: [{ name: "Android phone, Chrome", current: true }],
+    canAdd: false,
+    onThisComputer: false,
+  });
+
+  // Close to the end of its 30 days, one more use moves the end.
+  const mine = eq(sessions.tokenHash, hashSecret(phone.split("=")[1] ?? ""));
+  const day = 24 * 60 * 60 * 1000;
+  await db
+    .update(sessions)
+    .set({
+      expiresAt: new Date(Date.now() + day),
+      lastUsedAt: new Date(Date.now() - 29 * day),
+    })
+    .where(mine);
+  const used = await request("GET", "/api/projects", phone);
+  expect(used.headers.get("set-cookie")).toContain(phone);
+  const [after] = await db.select().from(sessions).where(mine);
+  expect(after?.expiresAt.getTime()).toBeGreaterThan(Date.now() + 29 * day);
+  const again = await request("GET", "/api/projects", phone);
+  expect(again.headers.get("set-cookie")).toBeNull();
+
+  const id = (await list(phone)).devices[0]?.id;
+  const address = async () =>
+    (await send("POST", "/api/devices")).body.address as string;
+  const known = await address();
+  expect(await address()).toBe(known);
+  expect((await send("DELETE", `/api/devices/${id}`)).status).toBe(200);
+  // auth.DEVICE.2: the removed phone may still know the old address.
+  expect(await address()).not.toBe(known);
+  const back = { token: known.split("#")[1] };
+  expect((await request("POST", "/api/sign-in", phone, back)).status).toBe(401);
+  expect((await request("GET", "/api/projects", phone)).status).toBe(401);
+  expect((await send("DELETE", `/api/devices/${id}`)).status).toBe(404);
+});
+
+test("auth.DEVICE.1: a phone from before the list appears when it is used", async () => {
+  const old = `planner_session=${await createSession(db, me.id)}`;
+  const names = async () =>
+    ((await send("GET", "/api/devices")).body as DeviceList).devices.map(
+      ({ name }) => name,
+    );
+  await send("GET", "/api/projects", undefined, { cookie: old });
+  expect(await names()).not.toContain("iPhone, Safari");
+  await app.request(
+    "/api/projects",
+    {
+      headers: {
+        host: HOST,
+        cookie: old,
+        "user-agent": "Mozilla/5.0 (iPhone) Version/19.0 Safari/604.1",
+      },
+    },
+    { fromNetwork: true },
+  );
+  expect(await names()).toContain("iPhone, Safari");
+});
+
+test("auth.DEVICE.1: agents cannot see devices, and odd browsers get a plain name", async () => {
+  const { token } = await newToken();
+  const headers = { authorization: `Bearer ${token}` };
+  for (const method of ["GET", "POST"]) {
+    const answer = await send(method, "/api/devices", undefined, headers);
+    expect(answer.status).toBe(403);
+  }
+  expect(deviceName("<b>curl</b>")).toBe("Unknown device");
+  expect(deviceName("Mozilla/5.0 (Windows NT 10.0) Chrome/140 Edg/140")).toBe(
+    "Windows computer, Edge",
+  );
+});
+
 test("auth.PERSON.1: a link signs in once, with a cookie scripts cannot read", async () => {
   const token = await newLink();
   const use = () => send("POST", "/api/sign-in", { token }, {});
@@ -485,6 +597,7 @@ type SetUp = Awaited<ReturnType<typeof setUp>> & {
   fingerprints: string[];
   link: string;
   token: string;
+  device: string;
 };
 /** One valid request for each route that changes something. */
 const writes: Record<
@@ -601,6 +714,14 @@ const writes: Record<
     path: () => "/api/tokens",
     body: () => ({ name: "Claude Code" }),
   },
+  "POST /api/devices": {
+    action: "session.link",
+    path: () => "/api/devices",
+  },
+  "DELETE /api/devices/:id": {
+    action: "session.end",
+    path: ({ device }) => `/api/devices/${device}`,
+  },
   "DELETE /api/tokens/:id": {
     action: "token.revoke",
     path: ({ token }) => `/api/tokens/${token}`,
@@ -699,6 +820,7 @@ describe("server.STORE.3: every write route records one event", () => {
       suggestion: suggested.id,
       fingerprints: trace.steps[STEP]?.fingerprints ?? [],
       token,
+      device: await newDevice(),
     };
 
     const before = await db.select().from(auditEvents);

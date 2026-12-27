@@ -47,6 +47,23 @@ export const requests = {
 
 export type Person = { id: string; name: string };
 
+/** A browser on another device, such as a phone, that is signed in. */
+export type Device = {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastUsedAt: string;
+  /** This is the device that asks. */
+  current: boolean;
+};
+
+export type DeviceList = {
+  devices: Device[];
+  /** Another device can reach the server, and the one that asks may add it. */
+  canAdd: boolean;
+  onThisComputer: boolean;
+};
+
 export type AgentToken = {
   id: string;
   name: string;

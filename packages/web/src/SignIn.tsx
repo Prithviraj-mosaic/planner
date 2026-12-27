@@ -11,14 +11,19 @@ export function SignIn() {
   const [problem, setProblem] = useState<string | null>(null);
   const used = useRef(false);
   useEffect(() => {
-    if (used.current) return; // The link works once, so it is sent once.
+    if (used.current) return; // Most links work once, so it is sent once.
     used.current = true;
     api.signIn(window.location.hash.slice(1)).then(
       async () => {
         await queries.resetQueries();
         replaceWith("/");
       },
-      (error) => setProblem(messageOf(error)),
+      // An old link is fine in a browser that is still signed in.
+      (error) =>
+        api.person().then(
+          () => replaceWith("/"),
+          () => setProblem(messageOf(error)),
+        ),
     );
   }, [queries]);
   if (problem) return <SignedOut reason={problem} />;
@@ -37,6 +42,10 @@ export function SignedOut({ reason }: { reason?: string }) {
       <p>
         Run <code className="font-mono">{PRODUCT_NAME} start</code> and open the
         link it prints. If it is already running, this prints a new link.
+      </p>
+      <p>
+        On a phone, use <strong>Add a phone</strong> on the start page of your
+        computer instead.
       </p>
     </main>
   );
