@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { nodes, open } from "./helpers.ts";
+import { fromMenu, nodes, open, openMenu, openTab } from "./helpers.ts";
 
 test("privacy.NETWORK.1: no page asks an outside address for anything", async ({
   page,
@@ -13,14 +13,16 @@ test("privacy.NETWORK.1: no page asks an outside address for anything", async ({
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("planner");
   await open(page);
+  await openMenu(page);
   for (const theme of ["dark", "contrast", "light"]) {
     await page.getByRole("combobox", { name: "Theme" }).selectOption(theme);
   }
+  await page.keyboard.press("Escape");
   await nodes(page).first().click();
-  await page.getByRole("button", { name: "Glossary" }).click();
+  await openTab(page, "Glossary");
   await page.getByRole("button", { name: "Submit" }).click();
   await expect(page.getByRole("button", { name: "Approve" })).toBeVisible();
-  await page.getByRole("button", { name: "Show text" }).click();
+  await fromMenu(page, "Show text");
   await page.waitForLoadState("networkidle");
 
   const local = /^(data|blob):/;

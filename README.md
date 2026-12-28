@@ -119,15 +119,18 @@ the code must do. Each step has an ID, such as `orders.EMAIL.1`.
   tell Claude Code to read your comments. Reload the page to see its new version.
 - **To ask for a change to the whole plan**, press **Request changes**. The plan
   cannot be approved until there is a new version or you withdraw the request.
-- **To see what changed** between two versions, press **Compare**.
+- **To see what changed** between two versions, open the **⋯** menu and press
+  **Compare**. The menu also has the plan as text, the export and the theme.
+- **To use the keyboard**, press **?** for the list of shortcuts. You can turn
+  off the ones that are a single key there.
 - **To remove a plan**, press the back arrow to see all plans, then press
   **Delete**. A plan that was approved before can only be archived, and you can
   restore it later.
 - **To remove a project**, press **Delete** next to its name. Nothing changes in
   your repository. Run `init` there again to bring the project back.
 - **To look up a word**, point at it when it is a link, or tap it on a phone.
-  Follow the link for the whole entry, or open the **Glossary**. Claude Code can
-  suggest terms, and you decide which ones to keep.
+  Follow the link for the whole entry, or open the **Glossary** tab. Claude Code
+  can suggest terms, and you decide which ones to keep.
 
 ### 5. Approve it
 

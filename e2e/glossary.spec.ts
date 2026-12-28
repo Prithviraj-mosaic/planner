@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { nodes, open } from "./helpers.ts";
+import { nodes, open, openTab } from "./helpers.ts";
 import { callTool } from "./signIn.ts";
 
 const panel = (page: Page) =>
@@ -18,7 +18,7 @@ test("glossary.VIEW.1: a meaning can be read by keyboard alone", async ({
   page,
 }) => {
   await open(page);
-  await page.getByRole("button", { name: "Glossary" }).click();
+  await openTab(page, "Glossary");
   await add(page, "Partition", "One ordered part of a topic.");
   await expect(panel(page)).toContainText("One ordered part of a topic.");
 
@@ -43,10 +43,10 @@ test("glossary.VIEW.1: decisions explain terms on hover, and the pointer can rea
   page,
 }) => {
   await open(page);
-  await page.getByRole("button", { name: "Glossary" }).click();
+  await openTab(page, "Glossary");
   await add(page, "Apache Kafka", "Stores messages in order.", "Kafka");
   await expect(panel(page)).toContainText("Also: Kafka");
-  await page.getByRole("button", { name: "Glossary" }).click();
+  await openTab(page, "Details");
   await page
     .getByRole("complementary", { name: "Details" })
     .getByRole("button", { name: "Kafka", exact: true })
@@ -65,7 +65,7 @@ test("glossary.VIEW.1: terms can be searched, edited and deleted", async ({
   page,
 }) => {
   await open(page);
-  await page.getByRole("button", { name: "Glossary" }).click();
+  await openTab(page, "Glossary");
   await add(page, "Topic", "A stream of messages.");
   await expect(panel(page)).toContainText("A stream of messages.");
   await add(page, "Retry", "Another attempt.");
@@ -111,7 +111,7 @@ test("glossary.AGENT.1: a suggestion explains nothing until it is accepted", asy
   const word = page
     .getByRole("complementary", { name: "Details" })
     .getByRole("button", { name: "Kafka", exact: true });
-  const button = page.getByRole("button", { name: "Glossary, 2 suggested" });
+  const button = page.getByRole("tab", { name: "Glossary, 2 suggested" });
   await expect(button).toBeVisible();
   await expect(word).toHaveCount(0);
   await button.click();
@@ -122,7 +122,7 @@ test("glossary.AGENT.1: a suggestion explains nothing until it is accepted", asy
   await waiting.getByRole("button", { name: "Accept Kafka" }).click();
   await expect(waiting).toHaveCount(0);
   await expect(panel(page)).toContainText("Stores messages in order.");
-  await page.getByRole("button", { name: "Glossary" }).click();
+  await openTab(page, "Details");
   await expect(word.first()).toBeVisible();
 });
 
@@ -130,11 +130,11 @@ test("glossary.VIEW.2: a term is followed like a link, and nothing typed is lost
   page,
 }) => {
   await open(page);
-  await page.getByRole("button", { name: "Glossary" }).click();
+  await openTab(page, "Glossary");
   await add(page, "Kafka", "Stores messages in order. ".repeat(30));
   await add(page, "Partition", "One ordered part of a topic.");
   await panel(page).getByRole("searchbox").fill("ordered part");
-  await page.getByRole("button", { name: "Glossary" }).click();
+  await openTab(page, "Details");
 
   const topic = nodes(page).filter({ hasText: "Kafka topic" });
   await topic.click();

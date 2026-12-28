@@ -33,6 +33,8 @@ type SidePanelProps = {
   open: boolean;
   /** The other panel is open, which hides this one on a phone. */
   covered: boolean;
+  /** What waits in it, shown as a dot while it is closed. */
+  news?: string | undefined;
   onChange: (open: boolean) => void;
   children: ReactNode;
 };
@@ -44,10 +46,12 @@ export function SidePanel({
   label,
   open,
   covered,
+  news,
   onChange,
   children,
 }: SidePanelProps) {
-  const name = `${open ? "Hide" : "Show"} ${label}`;
+  const hasNews = !open && news;
+  const name = `${open ? "Hide" : "Show"} ${label}${hasNews ? `, ${news}` : ""}`;
   const pointsLeft = (side === "left") === open;
   return (
     <div
@@ -88,6 +92,9 @@ export function SidePanel({
             }
           />
         </svg>
+        {hasNews && (
+          <span className="absolute -top-1 -right-1 size-2.5 rounded-full bg-badge" />
+        )}
       </button>
     </div>
   );

@@ -26,7 +26,11 @@ const markerEnd = {
   width: 18,
   height: 18,
 };
-export const fitOptions: FitViewOptions = { maxZoom: 1, padding: "8%" };
+/** Leaves room at the bottom for the canvas tools. */
+export const fitOptions: FitViewOptions = {
+  maxZoom: 1,
+  padding: { x: "8%", top: "8%", bottom: "80px" },
+};
 
 type Size = { width: number; height: number };
 

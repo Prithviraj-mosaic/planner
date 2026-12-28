@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
 import example from "../examples/notifications.json" with { type: "json" };
-import { newProject, nodes, open, saved, shown } from "./helpers.ts";
+import { fromMenu, newProject, nodes, open, saved, shown } from "./helpers.ts";
 
 async function exported(page: Page): Promise<string> {
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await fromMenu(page, "Export");
   const file = await download;
   expect(file.suggestedFilename()).toBe("notifications.json");
   return readFile(await file.path(), "utf8");
@@ -105,7 +105,7 @@ test("canvas.TEXT.1: the plan can be read as text and back as a graph", async ({
   page,
 }) => {
   await open(page);
-  await page.getByRole("button", { name: "Show text" }).click();
+  await fromMenu(page, "Show text");
   const main = page.getByRole("main");
   await expect(main).toContainText("notifications.CHANNEL.2: Record the");
   await expect(main).toContainText("Rejected: Redis.");

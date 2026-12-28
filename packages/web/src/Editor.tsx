@@ -7,8 +7,9 @@ import {
 } from "@planner/schema";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useReactFlow } from "@xyflow/react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ApiError, api, messageOf } from "./api.ts";
+import { CanvasTools } from "./canvas/CanvasTools.tsx";
 import { autoLayout, NODE_HEIGHT, NODE_WIDTH } from "./canvas/layout.ts";
 import { fitOptions, PlanCanvas } from "./canvas/PlanCanvas.tsx";
 import { Write } from "./comments/Comments.tsx";
@@ -30,13 +31,16 @@ import {
 import { useHistory } from "./edit/history.ts";
 import { GlossaryProvider } from "./glossary/Explained.tsx";
 import { GlossaryPanel } from "./glossary/GlossaryPanel.tsx";
-import { MoreMenu } from "./MoreMenu.tsx";
+import { MenuGroup, MenuItem, MoreMenu } from "./MoreMenu.tsx";
 import { useNarrow } from "./narrow.ts";
 import { newId } from "./newId.ts";
 import { Outline } from "./outline/Outline.tsx";
 import { download } from "./planFiles.ts";
 import { planText } from "./planText.ts";
 import { SidePanel, usePanel } from "./SidePanel.tsx";
+import { type SideTab, SideTabs } from "./SideTabs.tsx";
+import { ShortcutList } from "./shortcuts/ShortcutList.tsx";
+import { useShortcuts } from "./shortcuts/shortcuts.ts";
 import type { Target } from "./target.ts";
 import { ThemePicker } from "./theme/ThemePicker.tsx";
 import { approvalWarning } from "./trace/warning.ts";
@@ -76,6 +80,7 @@ export function Editor({ view, onReload }: EditorProps) {
     !view.changed && newest && requestedChanges(threads, newest.id);
   const canApprove =
     !view.changed && newest?.approvals.length === 0 && !request;
+  const canSubmit = view.changed || !newest;
   const [requesting, setRequesting] = useState(false);
   // Only the first draft is used. Later ones would undo what is typed here.
   const history = useHistory(view.draft.plan);
@@ -94,10 +99,9 @@ export function Editor({ view, onReload }: EditorProps) {
   );
   const saving = useSyncExternalStore(saver.subscribe, () => saver.status);
   const [problem, setProblem] = useState<string | null>(null);
-  const [asText, setAsText] = useState(false);
-  const [showGlossary, setShowGlossary] = useState(false);
+  const [mode, setMode] = useState<"graph" | "text" | "compare">("graph");
+  const [tab, setTab] = useState<SideTab>("details");
   const [openedTerm, setOpenedTerm] = useState<{ id: string } | null>(null);
-  const [comparing, setComparing] = useState(false);
   const narrow = useNarrow();
   const [outlineOpen, setOutlineOpen] = usePanel("outline");
   const [sideOpen, setSideOpen] = usePanel("details");
@@ -117,6 +121,9 @@ export function Editor({ view, onReload }: EditorProps) {
     queryFn: () => api.trace(planId),
   });
   const [approving, setApproving] = useState(false);
+  const approveReady = saving === "saved" && !approving;
+  const [listing, setListing] = useState(false);
+  const requestBox = useRef<HTMLElement>(null);
   const [selected, setSelected] = useState<Target | null>(null);
   const [focus, setFocus] = useState<Target | null>(null);
   const flow = useReactFlow();
@@ -203,14 +210,19 @@ export function Editor({ view, onReload }: EditorProps) {
     });
 
   // approve.SIGN.1
-  /** Approves what is on screen, which is only possible without new edits. */
-  async function approve(revision: RevisionSummary) {
+  /**
+   * Approves what is on screen, which is only possible without new edits. With
+   * alwaysAsk it asks first even when there is nothing to warn about.
+   */
+  async function approve(revision: RevisionSummary, alwaysAsk = false) {
     const open = threads.filter((thread) => !thread.resolved).length;
     setApproving(true);
     let notSaved: string | null = null;
     const done = await attempt(async () => {
       const place = await api.repository(planId);
-      const question = approvalWarning(revision.number, open, place);
+      const question =
+        approvalWarning(revision.number, open, place) ??
+        (alwaysAsk ? `Approve revision ${revision.number}?` : null);
       if (question && !window.confirm(question)) return;
       await saveFirst();
       notSaved = (await api.approve(revision.id)).problem;
@@ -234,19 +246,12 @@ export function Editor({ view, onReload }: EditorProps) {
   }
 
   useEffect(() => {
-    if (comparing) return; // Nothing can be edited then.
+    if (mode === "compare") return; // Nothing can be edited then.
     function onKeyDown(event: KeyboardEvent) {
       const at = event.target as HTMLElement;
       if (at.closest("input, textarea, select")) return;
-      const key = event.key.toLowerCase();
-      if (event.ctrlKey || event.metaKey) {
-        if (key === "z" && !event.shiftKey) undo();
-        else if (key === "y" || key === "z") redo();
-        else return;
-        event.preventDefault();
-        return;
-      }
-      if (key !== "delete" && key !== "backspace") return;
+      if (event.ctrlKey || event.metaKey) return;
+      if (event.key !== "Delete" && event.key !== "Backspace") return;
       const onCanvas = at === document.body || at.closest("main");
       if (!selected || selected.kind === "step" || !onCanvas) return;
       const { id } = selected;
@@ -257,14 +262,14 @@ export function Editor({ view, onReload }: EditorProps) {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [comparing, selected, edit, undo, redo]);
+  }, [mode, selected, edit]);
 
   // canvas.PHONE.1
   /** On a phone the panels cover the canvas, so one opens only when needed. */
   function select(target: Target | null) {
     setSelected(target);
     if (!narrow) return;
-    setShowGlossary(false);
+    setTab("details");
     setSideOpen(target !== null);
   }
   function fromOutline(target: Target) {
@@ -272,55 +277,56 @@ export function Editor({ view, onReload }: EditorProps) {
     if (narrow) setOutlineOpen(false);
   }
 
-  // glossary.VIEW.2
-  function openTerm({ id }: GlossaryTerm) {
-    setOpenedTerm({ id });
-    setShowGlossary(true);
+  /** Also opens the panel the tabs are in, when that is hidden. */
+  function openTab(next: SideTab) {
+    setOpenedTerm(null);
+    setTab(next);
     setSideOpen(true);
   }
+  // glossary.VIEW.2
+  function openTerm({ id }: GlossaryTerm) {
+    openTab("glossary");
+    setOpenedTerm({ id });
+  }
 
-  const textButton = (
-    <Button onClick={() => setAsText(!asText)} disabled={comparing}>
-      {asText ? "Show graph" : "Show text"}
-    </Button>
-  );
-  const glossaryButton = (
-    <Button
-      aria-pressed={showGlossary && sideOpen}
-      disabled={asText || comparing}
-      onClick={() => {
-        setOpenedTerm(null);
-        // Also opens the panel it is in, when that is hidden.
-        setShowGlossary(!sideOpen || !showGlossary);
-        setSideOpen(true);
-      }}
-    >
-      Glossary
-      {suggestions.length > 0 && `, ${suggestions.length} suggested`}
-    </Button>
-  );
-  const compareButton = view.revisions.length > 0 && (
-    <Button
-      aria-pressed={comparing}
-      disabled={!comparing && !canCompare}
-      onClick={() => setComparing(!comparing)}
-    >
-      Compare
-    </Button>
-  );
-  const discardButton = view.changed && view.revisions.length > 0 && (
-    <Button onClick={discard}>Discard edits</Button>
-  );
+  const exportPlan = () => download({ plan, comments: threads });
+  const onGraph = mode === "graph";
+  const canDraw = onGraph && !narrow;
+  // toolbar.KEYS.1, toolbar.KEYS.2, toolbar.KEYS.3
+  useShortcuts({
+    submit: canSubmit && submit,
+    request: canApprove && (() => setRequesting(true)),
+    // toolbar.KEYS.4
+    approve: canApprove && approveReady && (() => approve(newest, true)),
+    addNode: canDraw && addAtCentre,
+    tidy: canDraw && tidy,
+    undo: onGraph && undo,
+    redo: onGraph && redo,
+    details: onGraph && (() => openTab("details")),
+    glossary: onGraph && (() => openTab("glossary")),
+    text: () => setMode(mode === "text" ? "graph" : "text"),
+    compare:
+      (mode === "compare" || canCompare) &&
+      (() => setMode(mode === "compare" ? "graph" : "compare")),
+    export: exportPlan,
+    list: () => setListing(true),
+  });
+
+  // What is typed next belongs in the box, and not to the shortcuts.
+  useEffect(() => {
+    if (requesting) requestBox.current?.querySelector("textarea")?.focus();
+  }, [requesting]);
 
   return (
     <div className="flex h-full flex-col bg-page text-ink">
-      <header className="flex items-center gap-2 max-lg:flex-wrap border-b border-line px-4 py-2 max-md:[&>button:not([popovertarget])]:flex-auto max-md:[&>button]:px-2 max-md:[&>button]:whitespace-nowrap">
+      {/* toolbar.BAR.1, toolbar.BAR.4 */}
+      <header className="flex items-center gap-2 max-md:flex-wrap border-b border-line px-4 py-2 [&>button]:shrink-0 [&>button]:whitespace-nowrap max-md:[&>button:not([popovertarget])]:flex-auto max-md:[&>button]:px-2">
         {/* canvas.HOME.2 */}
         <Link
           to="/"
           aria-label="All plans"
           title="All plans"
-          className="mr-1 flex size-9 shrink-0 items-center justify-center rounded-md border border-control bg-surface hover:bg-hover"
+          className="mr-1 flex size-9 shrink-0 items-center justify-center rounded-md hover:bg-hover"
         >
           <svg
             viewBox="0 0 24 24"
@@ -339,64 +345,55 @@ export function Editor({ view, onReload }: EditorProps) {
             <span role="status">{SAVE_LABEL[saving]}</span>
           </p>
         </div>
-        <Button
-          className="phone:hidden"
-          onClick={undo}
-          disabled={comparing || !history.canUndo}
-        >
-          Undo
-        </Button>
-        <Button
-          className="phone:hidden"
-          onClick={redo}
-          disabled={comparing || !history.canRedo}
-        >
-          Redo
-        </Button>
-        <Button
-          className="phone:hidden"
-          onClick={addAtCentre}
-          disabled={asText || comparing}
-        >
-          Add node
-        </Button>
-        <Button
-          className="phone:hidden"
-          onClick={tidy}
-          disabled={asText || comparing}
-        >
-          Tidy
-        </Button>
-        <Button
-          className="phone:hidden"
-          onClick={() => download({ plan, comments: threads })}
-        >
-          Export
-        </Button>
-        {narrow ? (
-          <>
-            <MoreMenu>
-              {!asText && textButton}
-              {glossaryButton}
-              {!comparing && compareButton}
-              {discardButton}
-              <ThemePicker />
-            </MoreMenu>
-            {/* The way back to the graph stays in sight. */}
-            {asText && textButton}
-            {comparing && compareButton}
-          </>
-        ) : (
-          <>
-            {textButton}
-            {glossaryButton}
-            {compareButton}
-            {discardButton}
-          </>
+        <MoreMenu>
+          <MenuGroup label="View">
+            {mode !== "text" && (
+              <MenuItem shortcut="text" onClick={() => setMode("text")}>
+                Show text
+              </MenuItem>
+            )}
+            {mode !== "compare" && view.revisions.length > 0 && (
+              <MenuItem
+                shortcut="compare"
+                disabled={!canCompare}
+                onClick={() => setMode("compare")}
+              >
+                Compare
+              </MenuItem>
+            )}
+            <MenuItem shortcut="list" onClick={() => setListing(true)}>
+              Keyboard shortcuts
+            </MenuItem>
+          </MenuGroup>
+          <MenuGroup label="Plan">
+            <MenuItem shortcut="export" onClick={exportPlan}>
+              Export
+            </MenuItem>
+            {view.changed && view.revisions.length > 0 && (
+              <MenuItem onClick={discard}>Discard edits</MenuItem>
+            )}
+          </MenuGroup>
+          <MenuGroup label="Theme">
+            <ThemePicker />
+          </MenuGroup>
+        </MoreMenu>
+        {/* toolbar.BAR.3 */}
+        {mode !== "graph" && (
+          <Button
+            shortcut={mode === "text" ? "text" : "compare"}
+            onClick={() => setMode("graph")}
+          >
+            Show graph
+          </Button>
         )}
-        {(view.changed || !newest) && <Button onClick={submit}>Submit</Button>}
+        {canSubmit && (
+          <Button kind="main" shortcut="submit" onClick={submit}>
+            Submit
+          </Button>
+        )}
         {canApprove && (
           <Button
+            shortcut="request"
             aria-expanded={requesting}
             onClick={() => setRequesting(!requesting)}
           >
@@ -405,19 +402,25 @@ export function Editor({ view, onReload }: EditorProps) {
         )}
         {canApprove && (
           <Button
+            kind="main"
+            shortcut="approve"
             onClick={() => approve(newest)}
-            disabled={saving !== "saved" || approving}
+            disabled={!approveReady}
           >
             Approve
           </Button>
         )}
         {trace?.folder && trace.revision && !trace.saved && (
-          <Button onClick={() => attempt(() => api.saveToRepository(planId))}>
+          // toolbar.BAR.2: only the next step is filled.
+          <Button
+            kind={canSubmit || canApprove ? "normal" : "main"}
+            onClick={() => attempt(() => api.saveToRepository(planId))}
+          >
             Save to repository
           </Button>
         )}
-        {!narrow && <ThemePicker />}
       </header>
+      {listing && <ShortcutList onClose={() => setListing(false)} />}
       {saving === "conflict" && (
         <Alert message="This plan was changed somewhere else after you opened it. Your edits since then are not saved.">
           <Button onClick={() => download({ plan, comments: threads })}>
@@ -433,6 +436,7 @@ export function Editor({ view, onReload }: EditorProps) {
       )}
       {canApprove && requesting && (
         <section
+          ref={requestBox}
           aria-label="Request changes"
           className="space-y-2 border-b border-line bg-surface px-4 py-3"
         >
@@ -468,14 +472,14 @@ export function Editor({ view, onReload }: EditorProps) {
           </Button>
         </section>
       )}
-      {comparing ? (
+      {mode === "compare" ? (
         <GlossaryProvider terms={terms}>
           <Compare
             revisions={view.revisions}
             draft={view.changed ? plan : null}
           />
         </GlossaryProvider>
-      ) : asText ? (
+      ) : mode === "text" ? (
         <main className="min-h-0 flex-1 overflow-y-auto">
           <pre className="mx-auto max-w-3xl px-6 py-8 font-sans whitespace-pre-wrap">
             {planText(plan)}
@@ -493,70 +497,89 @@ export function Editor({ view, onReload }: EditorProps) {
             >
               <Outline plan={plan} selected={selected} onSelect={fromOutline} />
             </SidePanel>
-            <main className="min-w-0 flex-1">
-              <PlanCanvas
-                plan={plan}
-                threads={threads}
-                selected={selected}
-                onSelect={select}
-                traces={trace?.steps}
-                focus={focus}
-                onMove={(id, to) => edit((now) => moveNode(now, id, to))}
-                canConnect={(from, to) => canConnect(plan, from, to)}
-                onConnect={(from, to) => {
-                  const id = `link-${newId()}`;
-                  edit((now) => addLink(now, id, from, to));
-                  setSelected({ kind: "link", id });
-                }}
-              />
-            </main>
+            <div className="@container relative min-w-0 flex-1">
+              <main className="h-full">
+                <PlanCanvas
+                  plan={plan}
+                  threads={threads}
+                  selected={selected}
+                  onSelect={select}
+                  traces={trace?.steps}
+                  focus={focus}
+                  onMove={(id, to) => edit((now) => moveNode(now, id, to))}
+                  canConnect={(from, to) => canConnect(plan, from, to)}
+                  onConnect={(from, to) => {
+                    const id = `link-${newId()}`;
+                    edit((now) => addLink(now, id, from, to));
+                    setSelected({ kind: "link", id });
+                  }}
+                />
+              </main>
+              {!narrow && (
+                <CanvasTools
+                  onAdd={addAtCentre}
+                  onTidy={tidy}
+                  onUndo={history.canUndo ? undo : undefined}
+                  onRedo={history.canRedo ? redo : undefined}
+                />
+              )}
+            </div>
             <SidePanel
               side="right"
               label="side panel"
+              news={
+                suggestions.length > 0
+                  ? `${suggestions.length} suggested`
+                  : undefined
+              }
               covered={outlineOpen && !sideOpen}
               open={sideOpen}
               onChange={setSideOpen}
             >
-              {showGlossary && (
-                <GlossaryPanel
-                  opened={openedTerm}
-                  onBack={() => setShowGlossary(false)}
-                  terms={terms}
-                  suggestions={suggestions}
-                  actions={{
-                    add: (entry) =>
-                      attempt(() => api.addTerm(projectId, entry)),
-                    update: ({ id, version }, entry) =>
-                      attempt(() => api.updateTerm(id, version, entry)),
-                    remove: ({ id, version }) =>
-                      attempt(() => api.deleteTerm(id, version)),
-                    accept: ({ id }) => attempt(() => api.acceptTerm(id)),
-                    dismiss: ({ id }) => attempt(() => api.dismissTerm(id)),
-                  }}
-                />
-              )}
-              {/* Only hidden, so a half-written comment is not lost. */}
-              <div className={showGlossary ? "hidden" : "contents"}>
-                <Details
-                  plan={plan}
-                  selected={selected}
-                  onSelect={setSelected}
-                  onEdit={edit}
-                  threads={threads}
-                  revisions={view.revisions}
-                  trace={trace}
-                  onAccept={(step, seen) =>
-                    attempt(() => api.acceptStep(planId, step, seen))
-                  }
-                  comments={{
-                    start: (target, text) =>
-                      attempt(() => api.comment(planId, target, text)),
-                    reply: (id, text) => attempt(() => api.reply(id, text)),
-                    resolve: (id, resolved) =>
-                      attempt(() => api.resolve(id, resolved)),
-                  }}
-                />
-              </div>
+              <SideTabs
+                tab={tab}
+                onChange={openTab}
+                suggested={suggestions.length}
+                glossary={
+                  <GlossaryPanel
+                    opened={openedTerm}
+                    onBack={() => openTab("details")}
+                    terms={terms}
+                    suggestions={suggestions}
+                    actions={{
+                      add: (entry) =>
+                        attempt(() => api.addTerm(projectId, entry)),
+                      update: ({ id, version }, entry) =>
+                        attempt(() => api.updateTerm(id, version, entry)),
+                      remove: ({ id, version }) =>
+                        attempt(() => api.deleteTerm(id, version)),
+                      accept: ({ id }) => attempt(() => api.acceptTerm(id)),
+                      dismiss: ({ id }) => attempt(() => api.dismissTerm(id)),
+                    }}
+                  />
+                }
+                details={
+                  <Details
+                    plan={plan}
+                    selected={selected}
+                    onSelect={setSelected}
+                    onEdit={edit}
+                    threads={threads}
+                    revisions={view.revisions}
+                    trace={trace}
+                    onAccept={(step, seen) =>
+                      attempt(() => api.acceptStep(planId, step, seen))
+                    }
+                    comments={{
+                      start: (target, text) =>
+                        attempt(() => api.comment(planId, target, text)),
+                      reply: (id, text) => attempt(() => api.reply(id, text)),
+                      resolve: (id, resolved) =>
+                        attempt(() => api.resolve(id, resolved)),
+                    }}
+                  />
+                }
+              />
             </SidePanel>
           </div>
         </GlossaryProvider>
