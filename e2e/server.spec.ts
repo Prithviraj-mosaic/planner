@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import example from "../examples/notifications.json" with { type: "json" };
-import { newProject, nodes, open, saved, shown } from "./helpers.ts";
+import { fromMenu, newProject, nodes, open, saved, shown } from "./helpers.ts";
 
 const add = (page: Page) =>
   page.getByRole("button", { name: "Add node" }).click();
@@ -62,7 +62,7 @@ test("server.API.1: a plan is created, submitted, edited and put back", async ({
   await add(page);
   await expect(page.getByText(/^Edited since revision 1/)).toBeVisible();
   page.on("dialog", (dialog) => dialog.accept());
-  await page.getByRole("button", { name: "Discard edits" }).click();
+  await fromMenu(page, "Discard edits");
   await expect(nodes(page)).toHaveCount(1);
   await expect(page.getByText(/^Revision 1/)).toBeVisible();
 

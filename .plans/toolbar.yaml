@@ -1,0 +1,183 @@
+# Written by planner and signed. Changing it breaks the signature.
+format: planner-plan
+version: 1
+revision: 2
+contentHash: 97dec70aa318bddcb7838077aa6dd73c9fd4a0b5c15dec87f3c42d84fbafa142
+approvals:
+  - approver: 9b947bc0-5c33-4cc7-b021-6f225b848e7e
+    approvedAt: 2026-12-28T14:38:53.733Z
+    signature: QuX9fj20pMsyDIP+zea+DWP3DBRHalqlt/k9MwHypqElNTEFHWV/ujaAOgnSyCOxf9wIVJveuThrIHfrujuADA==
+    key: 5e4cea3169ee81a9
+plan:
+  schemaVersion: 1
+  project: 0d1bec48-ed19-4570-b978-cf24793b334d
+  feature: toolbar
+  title: A calmer top bar
+  summary: The top bar of a plan shows up to a dozen buttons that all look equally important. After this it shows only the plan's name, the next thing to do, and a menu. Every other button moves next to what it works on, and none is removed. The review buttons, the canvas tools and most of the menu also get keyboard shortcuts.
+  nodes:
+    - id: top-bar
+      type: ui
+      title: Top bar
+      description: "Shows the way back, the plan's name and state, and what a person can do next: submit the plan, or request changes and approve it."
+    - id: canvas-tools
+      type: ui
+      title: Canvas tools
+      description: A small bar at the bottom of the canvas with Add node, Tidy, Undo and Redo. It is only there while the canvas is.
+    - id: side-tabs
+      type: ui
+      title: Side panel tabs
+      description: Two tabs at the top of the right panel, Details and Glossary. The Glossary tab shows a number when words were suggested.
+    - id: more-menu
+      type: ui
+      title: More menu
+      description: "Holds what is used less often: Show text, Compare, Export, Discard edits, the list of shortcuts and the theme. The phone already has this menu, and now every screen size does."
+    - id: shortcuts
+      type: ui
+      title: Keyboard shortcuts
+      description: One list of keys and what each does. The buttons, their tooltips and the list a person can open all read from it, so they always agree.
+  links:
+    - id: l1
+      from: top-bar
+      to: more-menu
+      label: opens
+    - id: l2
+      from: top-bar
+      to: canvas-tools
+      label: hands over the editing buttons
+    - id: l3
+      from: top-bar
+      to: side-tabs
+      label: hands over the glossary button
+    - id: l4
+      from: shortcuts
+      to: top-bar
+      label: submits, requests changes and approves
+    - id: l5
+      from: shortcuts
+      to: canvas-tools
+      label: runs the editing tools
+    - id: l6
+      from: shortcuts
+      to: side-tabs
+      label: switches tabs
+    - id: l7
+      from: more-menu
+      to: shortcuts
+      label: opens the list and turns them off
+  steps:
+    - id: toolbar.BAR.1
+      nodeId: top-bar
+      text: The top bar shows only the way back, the title and state, the actions for the current state of the plan, and the More button.
+      retired: false
+    - id: toolbar.BAR.2
+      nodeId: top-bar
+      text: "At most one button in the top bar is filled with color, and it is the next step: Submit, Approve or Save to repository."
+      retired: false
+    - id: toolbar.BAR.3
+      nodeId: top-bar
+      text: While the plan is shown as text or compared, one button in the top bar leads back to the graph.
+      retired: false
+    - id: toolbar.BAR.4
+      nodeId: top-bar
+      text: No button in the top bar breaks over two lines at any width from 360 pixels.
+      retired: false
+    - id: toolbar.TOOLS.1
+      nodeId: canvas-tools
+      text: Add node, Tidy, Undo and Redo are in a bar on the canvas, which is not shown while the plan is shown as text or compared, or on a phone.
+      retired: false
+    - id: toolbar.TOOLS.2
+      nodeId: canvas-tools
+      text: A button that shows only an icon has a tooltip and a name for screen readers, and every button works with the keyboard.
+      retired: false
+    - id: toolbar.TABS.1
+      nodeId: side-tabs
+      text: The right panel has the tabs Details and Glossary, and switching between them loses nothing that was typed.
+      retired: false
+    - id: toolbar.TABS.2
+      nodeId: side-tabs
+      text: The Glossary tab shows how many words were suggested, and shows no number when there are none.
+      retired: false
+    - id: toolbar.MENU.1
+      nodeId: more-menu
+      text: The More menu holds Show text, Compare, Export, Discard edits, Keyboard shortcuts and the theme in named groups, and closes on Escape or a click outside it.
+      retired: false
+    - id: toolbar.KEYS.1
+      nodeId: shortcuts
+      text: In review, Shift+A approves, R opens Request changes and Shift+S submits, and each works only while its button is shown and can be pressed.
+      retired: false
+    - id: toolbar.KEYS.2
+      nodeId: shortcuts
+      text: On the canvas, N adds a node, T tidies, Ctrl+Z undoes, and Ctrl+Y or Ctrl+Shift+Z redoes, with Cmd in place of Ctrl on a Mac.
+      retired: false
+    - id: toolbar.KEYS.3
+      nodeId: shortcuts
+      text: D opens Details, G opens Glossary, V switches between graph and text, C opens and closes Compare, and E exports.
+      retired: false
+    - id: toolbar.KEYS.4
+      nodeId: shortcuts
+      text: Approving with the shortcut always asks for confirmation first.
+      retired: false
+    - id: toolbar.KEYS.5
+      nodeId: shortcuts
+      text: No shortcut runs while a person types in a field or has a menu or dialog open, and none takes over a key combination of the browser other than undo and redo.
+      retired: false
+    - id: toolbar.KEYS.6
+      nodeId: shortcuts
+      text: Each tooltip and menu entry shows its shortcut, and pressing ? or choosing Keyboard shortcuts in the menu lists them all.
+      retired: false
+    - id: toolbar.KEYS.7
+      nodeId: shortcuts
+      text: The shortcuts that use no Ctrl or Cmd can be turned off in that list, and the browser remembers the choice.
+      retired: false
+  decisions:
+    - id: beside-its-work
+      choice: Each button moves next to what it works on, instead of all of them going into one menu.
+      reason: Editing buttons are used often while drawing, so they stay one click away. The top bar is left with the decision a reviewer has to make.
+      rejected:
+        - option: Put everything in the More menu
+          why: Undo and Add node would take two clicks each time.
+        - option: Keep every button, but as icons
+          why: It takes less room, but a new person has to guess even more.
+    - id: two-review-buttons
+      choice: Request changes and Approve stay two separate buttons, and only Approve is filled.
+      reason: They are the reason a person opens a plan, so both stay in sight.
+      rejected:
+        - option: One Review button that opens both
+          why: It hides the two answers a new person is looking for.
+    - id: suggestions-when-closed
+      choice: When the right panel is closed, the button that opens it shows a dot if words were suggested.
+      reason: Otherwise nobody would notice a suggestion while the panel is closed.
+      rejected: []
+    - id: own-feature
+      choice: The steps start with toolbar and not with canvas.
+      reason: The check reports every ID that a plan does not list, so a plan called canvas would also have to list every canvas step built before.
+      rejected: []
+    - id: single-keys
+      choice: Most shortcuts are one letter, and can be turned off.
+      reason: They are quick to learn and do not clash with the browser. People who use speech input can trigger single letters by accident, so accessibility rules ask for a way to turn them off.
+      rejected:
+        - option: Ctrl with a letter
+          why: The browser already uses most of them, such as Ctrl+N and Ctrl+T, and some cannot be taken over.
+    - id: careful-approve
+      choice: Approve and Submit need Shift, and approving by shortcut always asks first.
+      reason: An approval is signed and lets an agent change code, so one wrong key must not be enough.
+      rejected:
+        - option: A alone
+          why: Too easy to press by accident.
+    - id: no-key-for-some
+      choice: Discard edits and Save to repository get no shortcut.
+      reason: Discarding cannot be undone, and saving again is only needed when the first save failed.
+      rejected: []
+  layout:
+    top-bar:
+      x: 380
+      y: 0
+    canvas-tools:
+      x: 349
+      y: 792
+    side-tabs:
+      x: -344
+      y: 711
+    more-menu:
+      x: 990
+      y: 651

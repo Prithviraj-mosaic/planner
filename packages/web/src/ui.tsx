@@ -6,16 +6,37 @@ import {
   useId,
 } from "react";
 import { goTo } from "./route.ts";
+import { type ShortcutId, useKeys } from "./shortcuts/shortcuts.ts";
+
+const BUTTON_LOOKS = {
+  normal:
+    "border-control bg-surface hover:bg-hover aria-pressed:border-accent aria-pressed:bg-selected",
+  /** The one next step. Use it at most once on a screen. */
+  main: "border-badge bg-badge text-on-badge",
+  quiet: "border-transparent hover:bg-hover disabled:bg-transparent",
+};
+
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  kind?: keyof typeof BUTTON_LOOKS;
+  /** Shows these keys in the tooltip. useShortcuts makes them work. */
+  shortcut?: ShortcutId;
+};
 
 /** The standard button used across the app. */
 export function Button({
   className = "",
+  kind = "normal",
+  shortcut,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement>) {
+}: ButtonProps) {
+  const keys = useKeys(shortcut);
+  const name = props["aria-label"] ?? props.children;
+  const label = typeof name === "string" ? name : undefined;
   return (
     <button
       type="button"
-      className={`rounded-md border border-control bg-surface px-3 py-1.5 text-sm font-medium hover:bg-hover aria-pressed:border-accent aria-pressed:bg-selected disabled:cursor-default disabled:opacity-40 ${className}`}
+      title={label && keys ? `${label} (${keys})` : props["aria-label"]}
+      className={`rounded-md border px-3 py-1.5 text-sm font-medium disabled:cursor-default disabled:opacity-40 ${BUTTON_LOOKS[kind]} ${className}`}
       {...props}
     />
   );

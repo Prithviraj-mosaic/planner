@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { nodes, open } from "./helpers.ts";
+import { fromMenu, nodes, open, openMenu } from "./helpers.ts";
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -43,7 +43,9 @@ test("approve.DIFF.1: comparing marks what was added, removed and changed", asyn
 }) => {
   await open(page);
   await button(page, "Submit").click();
+  await openMenu(page);
   await expect(button(page, "Compare")).toBeDisabled();
+  await page.keyboard.press("Escape");
 
   const details = page.getByRole("complementary", { name: "Details" });
   const outline = page.getByRole("navigation", { name: "Outline" });
@@ -59,7 +61,7 @@ test("approve.DIFF.1: comparing marks what was added, removed and changed", asyn
     page.locator(`.react-flow__node[data-id="${id}"]`);
   await node("channels").click();
   await page.keyboard.press("Delete");
-  await button(page, "Compare").click();
+  await fromMenu(page, "Compare");
 
   const step = (id: string) => page.locator(`[data-step="${id}"]`);
   await expect(step("notifications.QUEUE.1")).toContainText("Changed");
@@ -82,7 +84,7 @@ test("approve.DIFF.1: comparing marks what was added, removed and changed", asyn
     .getByRole("combobox", { name: "To", exact: true })
     .selectOption("Revision 1");
   await expect(changes).toContainText("Both versions say the same.");
-  await button(page, "Compare").click();
+  await button(page, "Show graph").click();
   await expect(node("channels")).toHaveCount(0);
 });
 

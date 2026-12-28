@@ -4,6 +4,19 @@ import type { Plan } from "../packages/schema/src/index.ts";
 
 export const nodes = (page: Page) => page.locator(".react-flow__node");
 
+export const openMenu = (page: Page) =>
+  page.getByRole("button", { name: "More", exact: true }).click();
+
+/** Presses a button that is in the More menu. */
+export async function fromMenu(page: Page, name: string) {
+  await openMenu(page);
+  await page.getByRole("button", { name, exact: true }).click();
+}
+
+/** Opens a tab of the right panel. */
+export const openTab = (page: Page, name: "Details" | "Glossary") =>
+  page.getByRole("tab", { name }).click();
+
 /** Makes an empty project, so tests that run together do not share data. */
 export async function newProject(page: Page, name = "Test project") {
   const response = await page.request.post("/api/projects", { data: { name } });

@@ -39,14 +39,17 @@ test("canvas.PHONE.1: a plan can be read, commented on and approved on a phone",
   // The bar holds the title and what to decide. The rest is in a menu.
   const bar = await page.getByRole("banner").boundingBox();
   expect(bar?.height).toBeLessThan(110);
-  await expect(button("Glossary")).toBeHidden();
+  const theme = page.getByRole("combobox", { name: "Theme" });
+  await expect(theme).toBeHidden();
   await button("More").tap();
-  await page.getByLabel("Theme").selectOption("Dark");
-  await button("Glossary").tap();
+  await theme.selectOption("Dark");
+  await page.getByRole("heading", { level: 1 }).tap();
+  await expect(theme).toBeHidden();
+  await button("Show side panel").tap();
+  await page.getByRole("tab", { name: "Glossary" }).tap();
   await expect(
     page.getByRole("complementary", { name: "Glossary" }),
   ).toBeVisible();
-  await expect(page.getByLabel("Theme")).toBeHidden();
   await button("Hide side panel").tap();
   await button("Request changes").tap();
   page.on("dialog", (dialog) => dialog.accept());
@@ -96,14 +99,12 @@ for (const [width, height] of [
     }
     expect(await outside()).toEqual([]);
     if (small) await button("Hide side panel").tap();
-    const more = async () => {
-      if (small) await button("More").tap();
-    };
+    const more = () => button("More").tap();
     await more();
     await expect(button("Discard edits")).toBeVisible();
     expect(await outside()).toEqual([]);
     await button("Show text").tap();
-    if (small) await expect(button("Discard edits")).toBeHidden();
+    await expect(button("Discard edits")).toBeHidden();
     expect(await outside()).toEqual([]);
     await button("Show graph").tap();
     await more();

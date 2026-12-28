@@ -58,13 +58,15 @@ export function GlossaryPanel({
   return (
     <aside
       aria-label="Glossary"
-      className="w-80 shrink-0 phone:shrink space-y-4 overflow-y-auto border-l border-line p-4"
+      className="min-w-0 flex-1 space-y-4 overflow-y-auto p-4"
     >
-      {opened && <Button onClick={onBack}>Back to details</Button>}
-      <div className="flex items-center justify-between">
-        <h2 className="font-semibold">Glossary</h2>
-        {!adding && <Button onClick={() => setAdding(true)}>Add term</Button>}
-      </div>
+      <h2 className="sr-only">Glossary</h2>
+      {(opened || !adding) && (
+        <div className="flex gap-2">
+          {opened && <Button onClick={onBack}>Back to details</Button>}
+          {!adding && <Button onClick={() => setAdding(true)}>Add term</Button>}
+        </div>
+      )}
       {adding && (
         <TermForm
           action="Add"

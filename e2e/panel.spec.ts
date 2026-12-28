@@ -34,7 +34,7 @@ test("canvas.PANEL.1: the side panels can be hidden, and stay that way", async (
   await expect(details).toBeHidden();
 
   // The glossary is in the same panel, so asking for it opens the panel.
-  await button("Glossary").click();
+  await page.keyboard.press("g");
   await expect(
     page.getByRole("complementary", { name: "Glossary" }),
   ).toBeVisible();
