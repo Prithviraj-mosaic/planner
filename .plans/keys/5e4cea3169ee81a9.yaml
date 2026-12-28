@@ -1,0 +1,5 @@
+# A public key. Pull requests trust it once it is on the main branch.
+format: planner-key
+version: 1
+approver: 9b947bc0-5c33-4cc7-b021-6f225b848e7e
+publicKey: MCowBQYDK2VwAyEAWW5BPl/43y7ctF1IUYYwD4gHLS5Y8sgcZfykDjsq3DM=
