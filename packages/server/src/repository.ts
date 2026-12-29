@@ -13,7 +13,12 @@ import { stringify } from "yaml";
 import { type Actor, change } from "./audit.ts";
 import type { Database } from "./database.ts";
 import { listTerms } from "./glossary.ts";
-import { approvedRevision, approveRevision, getRevision } from "./plans.ts";
+import {
+  approvedRevision,
+  approveRevision,
+  type Chat,
+  getRevision,
+} from "./plans.ts";
 import { conflict, forbidden, notFound, Problem } from "./problem.ts";
 import { getProject } from "./projects.ts";
 import { findPlan } from "./removal.ts";
@@ -119,8 +124,9 @@ export async function approveAndSave(
   actor: Actor,
   signer: Signer,
   revisionId: string,
+  chat?: Chat,
 ): Promise<ApprovalAnswer> {
-  const { id } = await approveRevision(db, actor, signer, revisionId);
+  const { id } = await approveRevision(db, actor, signer, revisionId, chat);
   try {
     const { planId } = await getRevision(db, revisionId);
     const saved = await savePlan(db, planId);

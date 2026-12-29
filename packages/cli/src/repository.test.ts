@@ -209,9 +209,10 @@ test("agent.TOKEN.2: the planner is found with a token, or it says what to do", 
   await connect();
   await expect(find()).rejects.toThrow("There is no PLANNER_TOKEN");
   vi.stubEnv("PLANNER_TOKEN", "variable");
-  expect(await find()).toEqual({ url, token: "variable" });
+  const secret = "s";
+  expect(await find()).toEqual({ url, token: "variable", secret });
   await writeFile(join(repo, ".env"), "PLANNER_TOKEN=own\n");
-  expect(await find()).toEqual({ url, token: "own" });
+  expect(await find()).toEqual({ url, token: "own", secret });
 });
 
 test("agent.TOKEN.4: init replaces the connection it made earlier, but not a changed one", async () => {

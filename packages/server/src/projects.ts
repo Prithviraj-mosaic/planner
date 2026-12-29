@@ -70,6 +70,7 @@ export async function listProjects(db: Database): Promise<ProjectSummary[]> {
       id: projects.id,
       name: projects.name,
       connected: sql<boolean>`${repositories.projectId} is not null`,
+      chatApproval: projects.chatApproval,
     })
     .from(projects)
     .leftJoin(repositories, eq(repositories.projectId, projects.id))

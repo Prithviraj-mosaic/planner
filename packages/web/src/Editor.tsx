@@ -2,6 +2,7 @@ import {
   type GlossaryTerm,
   type PlanTrace,
   type PlanView,
+  planText,
   type RevisionSummary,
   requestedChanges,
   type TermSuggestion,
@@ -37,7 +38,6 @@ import { useNarrow } from "./narrow.ts";
 import { newId } from "./newId.ts";
 import { Outline } from "./outline/Outline.tsx";
 import { download } from "./planFiles.ts";
-import { planText } from "./planText.ts";
 import { SidePanel, usePanel } from "./SidePanel.tsx";
 import { type SideTab, SideTabs } from "./SideTabs.tsx";
 import { ShortcutList } from "./shortcuts/ShortcutList.tsx";
@@ -78,7 +78,12 @@ function revisionLabel({ revisions, changed, threads }: PlanView): string {
   if (requestedChanges(threads, newest.id)) {
     return `Revision ${newest.number}, changes requested`;
   }
-  const by = newest.approvals.map(({ approver }) => approver).join(", ");
+  // agent.CHAT.8
+  const by = newest.approvals
+    .map(({ approver, chatTool }) =>
+      chatTool ? `${approver} in the chat (${chatTool})` : approver,
+    )
+    .join(", ");
   return `Revision ${newest.number}, ${by ? `approved by ${by}` : "not approved"}`;
 }
 

@@ -12,6 +12,8 @@ type Project = { id: string; name: string };
 type Json = Record<string, unknown>;
 type HookGroup = { hooks?: { args?: string[] }[] };
 
+// agent.SKILL.1, agent.SKILL.2, agent.SKILL.3, agent.SKILL.5
+// The rules are in this file, and tests/skill.test.ts proves them.
 const SKILL = "visual-plan/SKILL.md";
 const bin = fileURLToPath(new URL("./bin.ts", import.meta.url));
 

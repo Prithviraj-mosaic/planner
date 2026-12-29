@@ -46,7 +46,11 @@ async function newestRevision(db: Database, planId: string) {
 }
 
 /** Locks the draft, so nothing can change it until the transaction ends. */
-async function lockDraft(tx: Database, planId: string, version?: number) {
+export async function lockDraft(
+  tx: Database,
+  planId: string,
+  version?: number,
+) {
   const [draft] = await tx
     .select()
     .from(drafts)
@@ -98,6 +102,7 @@ async function validApprovals(db: Database, planId: string) {
       approver: people.name,
       approvedAt: approvals.approvedAt,
       signature: approvals.signature,
+      chatTool: approvals.chatTool,
       publicKey: signingKeys.publicKey,
       plan: revisions.content,
       number: revisions.number,
@@ -156,9 +161,10 @@ async function listRevisions(
     createdAt: row.createdAt.toISOString(),
     approvals: approved
       .filter((approval) => approval.revisionId === row.id)
-      .map(({ approver, approvedAt }) => ({
+      .map(({ approver, approvedAt, chatTool }) => ({
         approver,
         approvedAt: approvedAt.toISOString(),
+        chatTool,
       })),
   }));
 }
@@ -511,6 +517,12 @@ export async function getRevision(
   };
 }
 
+/** An approval in the chat: in which tool, and what has to be true for it. */
+export type Chat = {
+  tool: string;
+  check: (tx: Database) => Promise<unknown>;
+};
+
 // approve.SIGN.1
 /** Signs a revision for a person. Only the newest one can be approved. */
 export function approveRevision(
@@ -518,12 +530,14 @@ export function approveRevision(
   actor: Actor,
   signer: Signer,
   revisionId: string,
+  chat?: Chat,
 ) {
   // auth.AGENT.2: checked here too, so no other way in can skip it.
   if (actor.kind !== "person") {
     throw forbidden("Only a person can approve a plan.");
   }
   return change(db, actor, async (tx) => {
+    await chat?.check(tx);
     const revision = await getRevision(tx, revisionId);
     const plan = await findPlan(tx, revision.planId);
     // Waits for a submission that is under way, which locks the draft too.
@@ -557,6 +571,7 @@ export function approveRevision(
         approvedAt,
         keyId: signer.keyId,
         signature,
+        chatTool: chat?.tool ?? null,
       })
       .onConflictDoNothing()
       .returning();
@@ -568,7 +583,11 @@ export function approveRevision(
         subjectId: revisionId,
         projectId: plan.projectId,
         planId: plan.id,
-        detail: { number: revision.number, contentHash: revision.contentHash },
+        detail: {
+          number: revision.number,
+          contentHash: revision.contentHash,
+          ...(chat && { chatTool: chat.tool }),
+        },
       },
     };
   });

@@ -15,6 +15,7 @@ import {
 } from "./agentTokens.ts";
 import { type Actor, change, listEvents } from "./audit.ts";
 import { readBackup } from "./backup.ts";
+import { allowChat, answerInChat, chatForm } from "./chat.ts";
 import { replyToThread, resolveThread, startThread } from "./comments.ts";
 import type { Database } from "./database.ts";
 import {
@@ -208,6 +209,17 @@ export function createApp({
     return c.json(await connectFolder(db, local, idOf(c, "project"), folder));
   });
 
+  // agent.CHAT.1
+  // Only the planner's own programs come here. The token of an agent does not.
+  app.get("/api/local/plans/:id/form", async (c) =>
+    c.json(await chatForm(db, idOf(c, "plan"))),
+  );
+  app.post("/api/local/revisions/:id/answer", async (c) => {
+    const answer = await read(c, requests.chatAnswer);
+    const id = idOf(c, "revision");
+    return c.json(await answerInChat(db, local, signer, id, answer), 201);
+  });
+
   // agent.HOOK.1
   app.get("/api/local/may-edit", async (c) => {
     const place = requests.mayEdit.safeParse(c.req.query());
@@ -292,6 +304,12 @@ export function createApp({
   app.delete("/api/projects/:id", async (c) =>
     c.json(await deleteProject(db, c.get("actor"), idOf(c, "project"))),
   );
+  app.put("/api/projects/:id/chat", async (c) => {
+    const { allowed } = await read(c, requests.allowChat);
+    return c.json(
+      await allowChat(db, c.get("actor"), idOf(c, "project"), allowed),
+    );
+  });
   app.get("/api/projects/:id/events", async (c) => {
     const { id } = await getProject(db, idOf(c, "project"));
     return c.json(await listEvents(db, id));

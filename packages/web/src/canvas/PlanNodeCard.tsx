@@ -1,10 +1,16 @@
-import type { Change, PlanNode, PlanStep, StepState } from "@planner/schema";
+import {
+  type Change,
+  NODE_LABELS,
+  type PlanNode,
+  type PlanStep,
+  type StepState,
+} from "@planner/schema";
 import { Handle, type Node, type NodeProps, Position } from "@xyflow/react";
 import { CommentCount } from "../comments/CommentCount.tsx";
 import { Explained } from "../glossary/Explained.tsx";
 import { StateLabel } from "../trace/StateLabel.tsx";
 import { CHANGES, ChangeLabel } from "./changes.tsx";
-import { NODE_KINDS, NodeIcon } from "./nodeKinds.tsx";
+import { NodeIcon } from "./nodeKinds.tsx";
 
 export type PlanFlowNode = Node<
   {
@@ -69,7 +75,7 @@ export function PlanNodeCard({ data, selected }: NodeProps<PlanFlowNode>) {
             {node.title}
           </div>
           <div className="text-sm text-muted">
-            {NODE_KINDS[node.type].label} · {progress(steps.length, states)}
+            {NODE_LABELS[node.type]} · {progress(steps.length, states)}
           </div>
         </div>
         <ChangeLabel change={change} />

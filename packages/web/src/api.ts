@@ -74,6 +74,8 @@ export const api = {
   createProject: (name: string) => send<Created>("POST", "/projects", { name }),
   renameProject: (id: string, name: string) =>
     send("PATCH", `/projects/${id}`, { name }),
+  allowChat: (id: string, allowed: boolean) =>
+    send("PUT", `/projects/${id}/chat`, { allowed }),
   deleteProject: (id: string) => send("DELETE", `/projects/${id}`),
   createPlan: (projectId: string, plan: { feature: string; title: string }) =>
     send<Created>("POST", `/projects/${projectId}/plans`, plan),

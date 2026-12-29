@@ -8,9 +8,18 @@ import { planFileSchema, type Thread, targetSchema } from "./planFile.ts";
 
 const words = z.string().trim().min(1, "This cannot be empty.");
 const version = z.int().positive();
+/** The name of a coding tool, as it calls itself. */
+const tool = words.max(100);
 
 export const requests = {
   name: z.strictObject({ name: words }),
+  // agent.CHAT.2
+  allowChat: z.strictObject({ allowed: z.boolean() }),
+  // agent.CHAT.6
+  chatAnswer: z.discriminatedUnion("answer", [
+    z.strictObject({ answer: z.literal("approve"), tool }),
+    z.strictObject({ answer: z.literal("changes"), tool, reason: words }),
+  ]),
   newPlan: z.strictObject({
     feature: z
       .string()
@@ -44,6 +53,11 @@ export const requests = {
   newTerm: termSchema,
   editTerm: z.strictObject({ version, entry: termSchema }),
 };
+
+export type ChatAnswer = z.infer<typeof requests.chatAnswer>;
+
+/** What the form in the chat asks, and the one revision it is about. */
+export type ChatForm = { revisionId: string; number: number; message: string };
 
 export type Person = { id: string; name: string };
 
@@ -87,6 +101,8 @@ export type ProjectSummary = {
   name: string;
   /** Whether "planner init" connected a repository to it. */
   connected: boolean;
+  /** Whether its plans can be approved in a form in the chat. */
+  chatApproval: boolean;
   plans: PlanSummary[];
 };
 
@@ -95,7 +111,12 @@ export type RevisionSummary = {
   number: number;
   contentHash: string;
   createdAt: string;
-  approvals: { approver: string; approvedAt: string }[];
+  approvals: {
+    approver: string;
+    approvedAt: string;
+    /** The coding tool where it was approved, or null for the planner page. */
+    chatTool: string | null;
+  }[];
 };
 
 export type PlanView = {

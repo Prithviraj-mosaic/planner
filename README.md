@@ -144,6 +144,14 @@ Press **Approve**, then tell Claude Code to continue. Saying "looks good" in the
 chat is not enough. If the plan changes later, edits stop until you approve the
 new version.
 
+**When you cannot open the planner**, such as when you use Claude Code from your
+phone, you can approve in the chat. Turn it on once: on the page with all plans,
+open **Approving in the chat** under your project. Then ask Claude Code to show
+you the plan, and say that you want to approve it in the chat. It opens a form
+that the planner wrote, with the steps that are new, changed or removed. Only your
+answer in that form counts. Claude Code cannot fill it in, and nothing is approved
+when you close it. Your computer has to be on, with the planner running.
+
 Approving also saves the plan in your repository. You are warned first when that
 repository is public, or when that is not clear. Commit these files with your
 code:

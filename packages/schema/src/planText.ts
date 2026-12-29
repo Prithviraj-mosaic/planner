@@ -1,7 +1,18 @@
-import type { Plan } from "@planner/schema";
-import { NODE_KINDS } from "./canvas/nodeKinds.tsx";
+import type { NodeType, Plan } from "./plan.ts";
 
-// canvas.TEXT.1
+/** What people call each type of node. */
+export const NODE_LABELS: Record<NodeType, string> = {
+  api: "API",
+  queue: "Queue",
+  consumer: "Consumer",
+  database: "Database",
+  job: "Job",
+  ui: "UI",
+  external: "External",
+  other: "Other",
+};
+
+// canvas.TEXT.1, agent.CHAT.5
 /** Writes the whole plan as plain text, the way an agent would present it. */
 export function planText(plan: Plan): string {
   const titleOf = (id: string) =>
@@ -9,10 +20,7 @@ export function planText(plan: Plan): string {
   const lines = [plan.title, "", plan.summary, "", "COMPONENTS"];
 
   plan.nodes.forEach((node, index) => {
-    lines.push(
-      "",
-      `${index + 1}. ${node.title} (${NODE_KINDS[node.type].label})`,
-    );
+    lines.push("", `${index + 1}. ${node.title} (${NODE_LABELS[node.type]})`);
     if (node.description) lines.push(`   ${node.description}`);
     for (const step of plan.steps) {
       if (step.nodeId === node.id && !step.retired) {
