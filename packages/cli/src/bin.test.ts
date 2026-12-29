@@ -2,6 +2,7 @@ import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -86,6 +87,56 @@ test("agent.TOKEN.1: Claude Code can sign in with the token from .env", async ()
   });
   expect(response.status).toBe(200);
   expect(await response.text()).toContain("get_plan");
+});
+
+test("agent.TOKEN.2, agent.CODEX.4, agent.OPENCODE.3: a tool connects with a token that is only in .env, and never sees it", async () => {
+  const token = (await run("token", "create", "Connection")).stdout.trim();
+  const repository = join(folder, "with-connection");
+  await mkdir(repository);
+  await writeFile(join(repository, ".env"), `PLANNER_TOKEN=${token}\n`);
+  const { PLANNER_TOKEN: _, CLAUDE_PROJECT_DIR: __, ...clean } = env;
+  const connection = spawn(process.execPath, [bin, "mcp"], {
+    cwd: repository,
+    env: clean,
+  });
+  let output = "";
+  connection.stderr.on("data", (data) => {
+    output += data;
+  });
+  const waiting = new Map<number, (answer: unknown) => void>();
+  createInterface(connection.stdout).on("line", (line) => {
+    output += line;
+    const { id, result } = JSON.parse(line);
+    waiting.get(id)?.(result);
+  });
+  const send = (message: object) =>
+    connection.stdin.write(
+      `${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`,
+    );
+  const request = (id: number, method: string, params: object) =>
+    new Promise<unknown>((resolve) => {
+      waiting.set(id, resolve);
+      send({ id, method, params });
+    });
+  await request(1, "initialize", {
+    protocolVersion: "2025-11-25",
+    capabilities: {},
+    clientInfo: { name: "test", version: "1" },
+  });
+  send({ method: "notifications/initialized" });
+  const answer = await request(2, "tools/call", {
+    name: "search_plans",
+    arguments: { query: "" },
+  });
+  expect(answer).toMatchObject({
+    content: [{ text: expect.stringContaining('"plans"') }],
+  });
+  expect(output).not.toContain(token);
+  expect(connection.spawnargs.join(" ")).not.toContain(token);
+  // It ends by itself when the coding tool goes away.
+  const ended = new Promise((resolve) => connection.once("exit", resolve));
+  connection.stdin.end();
+  expect(await ended).toBe(0);
 });
 
 test("backup.DATA.1: a running server is backed up, and the key only when asked", async () => {

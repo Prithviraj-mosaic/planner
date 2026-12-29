@@ -17,7 +17,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { check } from "./check.ts";
 import { preEdit } from "./hook.ts";
 import { init } from "./init.ts";
-import { mcpHeaders } from "./token.ts";
+import { findPlanner, mcpHeaders } from "./token.ts";
 
 const run = promisify(execFile);
 const PROJECT = "11111111-2222-4333-8444-555555555555";
@@ -135,21 +135,16 @@ const files = [
 const readAll = () =>
   Promise.all(files.map((file) => readFile(join(repo, file), "utf8")));
 
+const connection = { type: "stdio", command: "planner", args: ["mcp"] };
+
 test("agent.INIT.1: a second run changes nothing", async () => {
-  const url = await serve({ allowed: true, reason: "" });
+  await serve({ allowed: true, reason: "" });
   const said = await init(repo);
   expect(said.filter((line) => line.startsWith("Added"))).toHaveLength(4);
   const first = await readAll();
   expect(JSON.parse(first[0] ?? "")).toEqual({ project: PROJECT });
   expect(JSON.parse(first[1] ?? "")).toEqual({
-    mcpServers: {
-      planner: {
-        type: "http",
-        url: `${url}/mcp`,
-        headers: { Authorization: `Bearer \${PLANNER_TOKEN}` },
-        headersHelper: "planner hook mcp-headers || echo {}",
-      },
-    },
+    mcpServers: { planner: connection },
   });
   const again = await init(join(repo, ".claude"));
   expect(again.filter((line) => line.startsWith("Kept"))).toHaveLength(4);
@@ -174,7 +169,7 @@ test("agent.INIT.1: settings that are already there stay", async () => {
   const said = (await init(repo, undefined, folder)).join("\n");
   const [, mcp = "", settings = "", skill] = await readAll();
   expect(JSON.parse(mcp).mcpServers.mine).toEqual({ command: "x" });
-  expect(JSON.parse(mcp).mcpServers.planner.type).toBe("http");
+  expect(JSON.parse(mcp).mcpServers.planner).toEqual(connection);
   expect(mcp).toContain('\n\t"mcpServers"');
   expect(JSON.parse(settings)).toMatchObject({
     model: "m",
@@ -207,7 +202,19 @@ test("agent.TOKEN.1: the token comes from .env, the repository first, and stays 
   }
 });
 
-test("agent.TOKEN.1: init teaches an older connection to read .env, but not a changed one", async () => {
+test("agent.TOKEN.2: the planner is found with a token, or it says what to do", async () => {
+  const find = () => findPlanner(join(repo, "src"), folder);
+  await expect(find()).rejects.toThrow('start it with "planner start"');
+  const url = await serve({ allowed: true, reason: "" });
+  await connect();
+  await expect(find()).rejects.toThrow("There is no PLANNER_TOKEN");
+  vi.stubEnv("PLANNER_TOKEN", "variable");
+  expect(await find()).toEqual({ url, token: "variable" });
+  await writeFile(join(repo, ".env"), "PLANNER_TOKEN=own\n");
+  expect(await find()).toEqual({ url, token: "own" });
+});
+
+test("agent.TOKEN.4: init replaces the connection it made earlier, but not a changed one", async () => {
   await serve({ allowed: true, reason: "" });
   await writeFile(join(repo, ".env"), "PLANNER_TOKEN=own\n");
   const old = {
@@ -222,15 +229,25 @@ test("agent.TOKEN.1: init teaches an older connection to read .env, but not a ch
     const [, mcp = ""] = await readAll();
     return { said, planner: JSON.parse(mcp).mcpServers.planner };
   };
-  const { said, planner } = await after(old);
-  expect(planner).toEqual({
-    ...old,
-    headersHelper: expect.stringContaining("mcp-headers"),
-  });
-  expect(said).not.toContain("is not set");
-  expect(said).toContain("Add .env to .gitignore");
-  const mine = { ...old, headers: { Authorization: `Bearer \${OTHER}` } };
-  expect((await after(mine)).planner).toEqual(mine);
+  const headersHelper = "planner hook mcp-headers || echo {}";
+  for (const earlier of [old, { ...old, headersHelper }]) {
+    const { said, planner } = await after(earlier);
+    expect(planner).toEqual(connection);
+    expect(said).not.toContain("is not set");
+    expect(said).not.toContain("was kept");
+    expect(said).toContain("Add .env to .gitignore");
+  }
+  for (const mine of [
+    { ...old, headers: { Authorization: `Bearer \${OTHER}` } },
+    { ...old, url: "https://planner.example/mcp" },
+    { ...old, headersHelper: "my-own" },
+    { ...old, timeout: 5000 },
+    { ...connection, env: { A: "1" } },
+  ]) {
+    const { said, planner } = await after(mine);
+    expect(planner).toEqual(mine);
+    expect(said).toContain(`"planner": ${JSON.stringify(connection)}`);
+  }
 });
 
 test("agent.INIT.1: a file it cannot read stops everything", async () => {
