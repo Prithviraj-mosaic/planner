@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import example from "../examples/notifications.json" with { type: "json" };
+import { connectFolder } from "./asProgram.ts";
 import { newProject, openMenu, shown } from "./helpers.ts";
-import { connectFolder } from "./signIn.ts";
+import { fromPage } from "./places.ts";
 
 let root: string;
 test.beforeEach(async () => {
@@ -28,6 +29,7 @@ async function openApproved(page: Page, baseURL = "") {
   await connectFolder(baseURL, project, root);
   const imported = await page.request.post(`/api/projects/${project}/import`, {
     data: { file: { plan: example, comments: [] } },
+    headers: fromPage,
   });
   await page.goto(`/plans/${(await imported.json()).id}`);
   await shown(page, example.nodes.length);

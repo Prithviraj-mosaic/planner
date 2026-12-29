@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { callTool } from "./asProgram.ts";
 import {
   fromMenu,
   nodes,
@@ -8,7 +9,6 @@ import {
   saved,
   shown,
 } from "./helpers.ts";
-import { callTool } from "./signIn.ts";
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });

@@ -6,7 +6,7 @@ import type { Database } from "./database.ts";
 import { conflict, notFound } from "./problem.ts";
 import { findPlan } from "./removal.ts";
 import {
-  agentTokens,
+  agents,
   approvals,
   comments,
   people,
@@ -25,13 +25,13 @@ export async function listThreads(
       createdAt: comments.createdAt,
       importedAuthor: comments.importedAuthor,
       authorName: people.name,
-      agentName: agentTokens.name,
+      agentName: agents.name,
       thread: threads,
     })
     .from(threads)
     .innerJoin(comments, eq(comments.threadId, threads.id))
     .leftJoin(people, eq(people.id, comments.authorId))
-    .leftJoin(agentTokens, eq(agentTokens.id, comments.authorId))
+    .leftJoin(agents, eq(agents.id, comments.authorId))
     .where(eq(threads.planId, planId))
     .orderBy(asc(threads.position), asc(comments.position));
   const byId = new Map<string, Thread>();

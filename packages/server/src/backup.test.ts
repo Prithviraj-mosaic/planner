@@ -7,8 +7,8 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import example from "../../../examples/notifications.json" with {
   type: "json",
 };
-import { createAgentToken } from "./agentTokens.ts";
-import type { Actor } from "./audit.ts";
+import { agentCalled } from "./agents.ts";
+import { type Actor, listEvents } from "./audit.ts";
 import {
   type Backup,
   LEFT_OUT,
@@ -16,12 +16,11 @@ import {
   readBackup,
   restoreFolder,
 } from "./backup.ts";
-import { startThread } from "./comments.ts";
+import { replyToThread, startThread } from "./comments.ts";
 import { type Database, migrationsFolder, openDatabase } from "./database.ts";
-import { addTerm, suggestTerm } from "./glossary.ts";
+import { addTerm, listSuggestions, suggestTerm } from "./glossary.ts";
 import { approveRevision, getPlan, importPlan, submitDraft } from "./plans.ts";
 import { createProject, localPerson } from "./projects.ts";
-import { createSession } from "./signIn.ts";
 import { KEY_FILE, openSigner } from "./signing.ts";
 import { declarePatch, startPlan } from "./work.ts";
 
@@ -41,18 +40,19 @@ beforeAll(async () => {
   ({ db, close } = await openDatabase("memory"));
   me = { kind: "person", id: (await localPerson(db)).id };
   const signer = await openSigner(db, me.id, folder);
-  await createSession(db, me.id);
-  const agent = await createAgentToken(db, me, "Claude Code");
+  const agent = await agentCalled(db, "Claude Code");
   const projectId = (await createProject(db, me, "P")).id;
   planId = (await importPlan(db, me, projectId, file, undefined)).id;
   await submitDraft(db, me, planId, 1);
   const [revision] = (await getPlan(db, planId)).revisions;
   await approveRevision(db, me, signer, revision?.id ?? "");
-  await startThread(db, me, planId, { kind: "node", id: "api" }, "Why? é 🙂");
+  const target = { kind: "node", id: "api" } as const;
+  const thread = await startThread(db, me, planId, target, "Why? é 🙂");
+  await replyToThread(db, agent, thread.id, "It keeps the order.");
   const term = { term: "Topic", meaning: "A stream.", otherNames: ["Topics"] };
   await addTerm(db, me, projectId, term);
   const other = { term: "Queue", meaning: "A list.", otherNames: [] };
-  await suggestTerm(db, { kind: "agent", id: agent.id }, projectId, other);
+  await suggestTerm(db, agent, projectId, other);
   const feature = file.plan.feature;
   const place = { projectId, branch: "main" };
   await startPlan(db, me, { ...place, feature, title: "T" });
@@ -109,13 +109,93 @@ test("backup.DATA.1: a restore gives identical records, and approvals still veri
   );
 });
 
-test("backup.DATA.1: a backup from an earlier version is brought up to date", async () => {
-  const old = join(folder, "old-migrations");
+/** How many migrations there were when agents had tokens and browsers signed in. */
+const WITH_TOKENS = 12;
+
+test("agent.CONNECT.5, agent.LOCAL.4: a backup from when agents had tokens keeps every author", async () => {
+  const { agents = [], ...tables } = saved.tables;
+  const old = {
+    ...saved,
+    migrations: WITH_TOKENS,
+    tables: {
+      ...tables,
+      agent_tokens: agents.map((agent) => ({
+        ...agent,
+        created_by: me.id,
+        token_hash: "hash-of-a-token",
+        revoked_at: null,
+      })),
+    },
+  };
+  const target = join(folder, "with-tokens");
+  await restoreFolder(target, parseBackup(JSON.stringify(old)));
+  const restored = await openDatabase(target);
+  try {
+    const now = await readBackup(restored.db);
+    expect(now.tables).toEqual(saved.tables);
+    expect(JSON.stringify(now)).not.toContain("hash-of-a-token");
+    const plan = await getPlan(restored.db, planId);
+    expect(plan.threads[0]?.comments.map(({ author }) => author)).toEqual([
+      "You",
+      "Claude Code",
+    ]);
+    // An approval is only listed when its signature still fits.
+    expect(plan.revisions[0]?.approvals).toMatchObject([{ approver: "You" }]);
+    const projectId = plan.project.id;
+    expect(await listSuggestions(restored.db, projectId)).toMatchObject([
+      { term: "Queue", suggestedBy: "Claude Code" },
+    ]);
+    const events = await listEvents(restored.db, { projectId });
+    expect(
+      events.find(({ action }) => action === "comment.reply")?.actor,
+    ).toMatchObject({ kind: "agent", name: "Claude Code" });
+  } finally {
+    await restored.close();
+  }
+});
+
+test("agent.LOCAL.4: updating removes saved sign-ins, and keeps the person and the key", async () => {
+  const old = await firstMigrations(WITH_TOKENS);
+  const target = join(folder, "signed-in");
+  const before = await openDatabase(target, old);
+  const person = await localPerson(before.db);
+  await openSigner(before.db, person.id, target);
+  await before.db.execute(sql`UPDATE people SET name = 'Someone'`);
+  await before.db.execute(sql`
+    INSERT INTO sessions (person_id, token_hash, expires_at)
+    VALUES (${person.id}, 'h', now() + interval '1 day')`);
+  await before.close();
+  const key = await readFile(join(target, KEY_FILE), "utf8");
+
+  const after = await openDatabase(target);
+  try {
+    expect(await localPerson(after.db)).toMatchObject({
+      id: person.id,
+      name: "Someone",
+    });
+    await openSigner(after.db, person.id, target);
+    expect(await readFile(join(target, KEY_FILE), "utf8")).toBe(key);
+    const left = await after.db.execute(
+      sql`SELECT to_regclass('sessions') AS a, to_regclass('agent_tokens') AS b`,
+    );
+    expect(left).toMatchObject({ rows: [{ a: null, b: null }] });
+  } finally {
+    await after.close();
+  }
+});
+
+/** The database as it was made with the first migrations only. */
+async function firstMigrations(count: number): Promise<string> {
+  const old = join(folder, `migrations-${count}`);
   await cp(migrationsFolder, old, { recursive: true });
   const journalFile = join(old, "meta", "_journal.json");
   const journal = JSON.parse(await readFile(journalFile, "utf8"));
-  journal.entries = journal.entries.slice(0, 1);
+  journal.entries = journal.entries.slice(0, count);
   await writeFile(journalFile, JSON.stringify(journal));
+  return old;
+}
+
+test("backup.DATA.1: a backup from an earlier version is brought up to date", async () => {
   const project = {
     id: crypto.randomUUID(),
     name: "Old",

@@ -9,7 +9,6 @@ test("privacy.NETWORK.1: no page asks an outside address for anything", async ({
   const asked: string[] = [];
   context.on("request", (request) => asked.push(request.url()));
   page.on("websocket", (socket) => asked.push(socket.url()));
-  await page.goto("/sign-in");
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("planner");
   await open(page);

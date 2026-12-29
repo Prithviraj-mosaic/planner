@@ -2,18 +2,11 @@
 import { existsSync } from "node:fs";
 import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
-import type { AgentToken } from "@planner/schema";
 import { PRODUCT_NAME } from "@planner/schema/product";
-import {
-  AlreadyRunning,
-  DEFAULT_PORT,
-  dataFolder,
-  networkAddress,
-} from "@planner/server";
+import { AlreadyRunning, DEFAULT_PORT, dataFolder } from "@planner/server";
 import { Command, InvalidArgumentError } from "commander";
 import type { BackupOptions } from "./backup.ts";
 import type { CheckCommand } from "./check.ts";
-import { ask, phoneLink, signInLink } from "./local.ts";
 
 const webFolder = fileURLToPath(new URL("../../web/dist", import.meta.url));
 
@@ -28,26 +21,13 @@ function toPort(value: string): number {
 type StartCommand = {
   port: number;
   canvasAt?: string;
-  lan?: string | true;
 };
 
 const program = new Command(PRODUCT_NAME).description(
   "A visual planner for coding agents.",
 );
 
-async function printLink() {
-  console.log("\nOpen this link to sign in. It works once:");
-  console.log(`  ${await signInLink()}\n`);
-  const phone = await phoneLink();
-  if (phone) {
-    console.log("On your phone, in the same network, type this address.");
-    console.log("Anyone who has it can sign in until you stop the server:");
-    console.log(`  ${phone}\n`);
-  }
-  return phone;
-}
-
-// server.START.1, auth.PERSON.1
+// server.START.1, agent.LOCAL.1
 program
   .command("start")
   .description("Run the server and the canvas on this computer.")
@@ -56,23 +36,15 @@ program
     "--canvas-at <host>",
     "the canvas is served at this address instead, while developing",
   )
-  .option(
-    "--lan [address]",
-    "also let devices on your private network open it, such as your phone",
-  )
   .action(async (options: StartCommand) => {
     if (!options.canvasAt && !existsSync(webFolder)) {
       program.error('The canvas is not built yet. Run "pnpm build" first.');
     }
     try {
-      const lan = options.lan;
-      const network =
-        lan && (await networkAddress(lan === true ? undefined : lan));
       const { start } = await import("@planner/server/start");
       const server = await start({
         folder: dataFolder(),
         port: options.port,
-        ...(network && { network }),
         ...(options.canvasAt
           ? { canvasHost: options.canvasAt }
           : { webFolder }),
@@ -83,21 +55,11 @@ program
           process.exit(0);
         });
       }
-      console.log(`${PRODUCT_NAME} is running at ${server.url}`);
-      await printLink();
-      if (network) {
-        console.log(
-          "The connection to your phone is not encrypted. Only use --lan on a network you trust.",
-        );
-      }
-      console.log("Press Ctrl+C to stop.");
+      console.log(`${PRODUCT_NAME} is running at ${server.canvas}`);
+      console.log("Open that address in your browser. Press Ctrl+C to stop.");
     } catch (error) {
       if (error instanceof AlreadyRunning) {
         console.log(error.message);
-        const phone = await printLink();
-        if (options.lan && !phone) {
-          console.log("To use --lan, stop it first and start it again.");
-        }
         return;
       }
       if ((error as NodeJS.ErrnoException).code === "EADDRINUSE") {
@@ -107,48 +69,6 @@ program
       }
       throw error;
     }
-  });
-
-// auth.AGENT.1
-const token = program
-  .command("token")
-  .description(
-    "Manage the tokens that agents use. The server must be running.",
-  );
-
-token
-  .command("create <name>")
-  .description("Make a token. It is shown only once.")
-  .action(async (name: string) => {
-    const { answer } = await ask<{ token: string }>("POST", "/tokens", {
-      name,
-    });
-    console.log(answer.token);
-    console.error(
-      `This is the only time the token for "${name}" is shown. Keep it as ${PRODUCT_NAME.toUpperCase()}_TOKEN in a .env file that Git ignores, or in an environment variable.`,
-    );
-  });
-
-token
-  .command("list")
-  .description("Show every token by name and ID.")
-  .action(async () => {
-    const { answer } = await ask<AgentToken[]>("GET", "/tokens");
-    if (answer.length === 0) console.log("No tokens yet.");
-    for (const { id, name, createdAt, revokedAt } of answer) {
-      const state = revokedAt
-        ? `revoked ${revokedAt.slice(0, 10)}`
-        : `active since ${createdAt.slice(0, 10)}`;
-      console.log(`${id}  ${name}  (${state})`);
-    }
-  });
-
-token
-  .command("revoke <id>")
-  .description("Stop a token from working, at once.")
-  .action(async (id: string) => {
-    await ask("POST", `/tokens/${encodeURIComponent(id)}/revoke`);
-    console.log("Revoked.");
   });
 
 // agent.INIT.1
@@ -191,17 +111,16 @@ program
     if (!(await check(folder, options))) process.exitCode = 1;
   });
 
-// agent.TOKEN.2
+// agent.CONNECT.1
 program
   .command("mcp")
   .description("Connect a coding tool, which starts this on its own.")
   .action(async () => {
     const [{ serveAgent }, { findPlanner }] = await Promise.all([
       import("@planner/server/agentConnection"),
-      import("./token.ts"),
+      import("./connection.ts"),
     ]);
-    const folder = process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
-    serveAgent(() => findPlanner(folder));
+    serveAgent(findPlanner);
   });
 
 const hook = program
@@ -216,16 +135,6 @@ hook
     const { preEdit } = await import("./hook.ts");
     const answer = await preEdit(await text(process.stdin));
     if (answer) console.log(JSON.stringify(answer));
-  });
-
-// agent.TOKEN.1
-hook
-  .command("mcp-headers")
-  .description("Print the sign-in header, with the token from a .env file.")
-  .action(async () => {
-    const { mcpHeaders } = await import("./token.ts");
-    const url = process.env.CLAUDE_CODE_MCP_SERVER_URL;
-    console.log(JSON.stringify(await mcpHeaders(process.cwd(), url)));
   });
 
 try {

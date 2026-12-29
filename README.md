@@ -25,50 +25,20 @@ pnpm install   # once
 pnpm start     # keep this terminal open
 ```
 
-Open the link it prints. The link works once and keeps that browser signed in
-until you have not used it for 30 days. Run `pnpm start` again for a new link.
-The server can only be reached from your own computer.
-
-**To review plans on your phone**, stop the server and start it with:
-
-```sh
-pnpm start --lan
-```
-
-It also prints a short address. Type it on your phone, in the same Wi-Fi. It
-works for any number of devices until you stop the server. A phone stays signed
-in until you have not used it for 30 days, also when the server starts again, so
-you can bookmark a plan. If Windows asks, allow Node.js on private networks only.
-When several networks are found, choose one with `--lan 192.168.1.5`.
-
-The start page lists every phone that is signed in. Press **Add a phone** there
-to see the address again, or **Remove** to sign a phone out at once. Removing one
-also changes the address, so that phone cannot use it to come back.
-
-Anyone on your network who has the address can sign in and act as you in the
-planner. The connection is not encrypted, so others on the network could also
-read it. Only use `--lan` on a network you trust. Agents, command line routes and
-new tokens keep working only on your computer.
+Open the address it prints, `http://127.0.0.1:4317`. It is always the same, so you
+can bookmark it. There is no account and nothing to log in to. The planner only
+answers your own computer, and it is made for one person. Read
+[what it does not protect against](#what-it-does-not-protect-against) before you
+use it on a computer that you share.
 
 To look around first, create a project, press **Import** and choose
 `examples/notifications.json` from this repository.
 
 ### 2. Connect your repository
 
-On the start page, go to **Agent tokens** and press **Create token**. The token is
-shown only once. Put it in a file called `.env` in the folder of the planner:
-
-```sh
-PLANNER_TOKEN=<the token>
-```
-
-That token works for every repository you connect. A `.env` file in a repository
-comes first, if you want another token there. Make sure Git ignores it. Without
-a file, the environment variable `PLANNER_TOKEN` is used.
-
-Claude Code starts the `planner` command to connect. That command reads the token
-itself and never shows it to Claude Code. So `planner` has to work in every
-folder. On Windows, save this as `planner.bat` in a folder that is in your `PATH`:
+Claude Code starts the `planner` command to connect, so `planner` has to work in
+every folder. On Windows, save this as `planner.bat` in a folder that is in your
+`PATH`:
 
 ```bat
 @echo off
@@ -82,8 +52,6 @@ make it executable with `chmod +x`:
 #!/bin/sh
 exec node "/path/to/the/planner/packages/cli/src/bin.ts" "$@"
 ```
-
-To make it in a terminal instead, run `pnpm planner token create "Claude Code"`.
 
 Then connect the repository you want to build in, from a second terminal:
 
@@ -103,7 +71,8 @@ settings:
 
 Run `init` again if you move the repository. If you connected it before Claude
 Code used the `planner` command, run `init` again too. It replaces the older
-connection, unless you changed it yourself.
+connection, unless you changed it yourself. A `PLANNER_TOKEN` from an older
+version is not used any more, so you can delete it from your `.env` file.
 
 ### 3. Ask for a feature
 
@@ -219,7 +188,7 @@ itself. The job uses Node 26 from this step on.
 
 | Problem | What to do |
 | --- | --- |
-| Claude Code has no `planner` tools | Check that `planner --help` works in a new terminal, then connect again with `/mcp` |
+| Claude Code has no `planner` tools | Check that `planner --help` works in a new terminal, run `init` again, then connect again with `/mcp` |
 | A `planner` tool says that the planner is not running | Run `pnpm start` and ask again. You do not need to connect again |
 | Every edit asks for permission, because the planner is not running | Run `pnpm start` |
 | Edits are refused | Approve the newest version of the plan |
@@ -231,8 +200,16 @@ itself. The job uses Node 26 from this step on.
 ### What it does not protect against
 
 The hook covers the file editing tools of Claude Code, not files written by shell
-commands. Approvals are signed with a key that only your user account can read.
-This prevents mistakes, but it does not stop a program that runs as you.
+commands.
+
+Nobody has to prove who they are. Any program on this computer, and any other
+user of it, can open the planner, read every plan and act as you, which includes
+approving. Do not run it on a computer that you share with people you do not
+trust. Other websites and other devices cannot reach it.
+
+Approvals are signed with a key that only your user account can read. This shows
+that a plan was approved in your planner and not changed later. It prevents
+mistakes, but it does not stop a program that wants to act as you.
 
 ### Your data
 
@@ -246,10 +223,13 @@ pnpm planner restore my-backup.json   # only into an empty data folder
 ```
 
 A backup holds every plan, comment, approval and glossary term as plain records.
-Browsers have to sign in again after a restore. The private signing key is left
-out unless you add `--include-key`. Without it, old approvals can still be
-checked, and a new key is made for new ones. Keep a backup that has the key
-somewhere safe, because it can approve plans as you.
+The private signing key is left out unless you add `--include-key`. Without it,
+old approvals can still be checked, and a new key is made for new ones. Keep a
+backup that has the key somewhere safe, because it can approve plans as you.
+
+**Make a backup before you update the planner.** The first start of a new version
+can change how the data is stored, and an older version cannot read it after
+that. An older backup can always be restored with a newer version.
 
 The app loads nothing from outside addresses. When you approve a plan, the
 server asks the Git host of the connected repository whether it is public. That
@@ -261,7 +241,7 @@ sends only the address of the repository.
 pnpm install
 pnpm exec playwright install chromium webkit   # once, for the browser tests
 pnpm dev      # run it, with changes to the code shown at once
-pnpm planner  # any other command, such as: pnpm planner token list
+pnpm planner  # any other command, such as: pnpm planner --help
 pnpm check    # type check, lint and tests
 pnpm format   # fix formatting and safe lint issues
 ```

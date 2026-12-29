@@ -18,15 +18,13 @@ import type {
   ChatAnswer,
   ChatForm,
 } from "@planner/schema";
-import { PRODUCT_NAME } from "@planner/schema/product";
+import { AGENT_HEADER, PRODUCT_NAME } from "@planner/schema/product";
 import type { ZodType } from "zod";
 import { agentTools, chatTool } from "./mcpTools.ts";
 
 /** Where the planner is, and what this program proves itself with. */
 export type Planner = {
   url: string;
-  /** Says which agent this is. It cannot approve anything. */
-  token: string;
   /** Shows that this is a program of the person who runs the planner. */
   secret: string;
 };
@@ -41,16 +39,19 @@ type Answer = {
 const say = (text: string): Answer => ({ content: [{ type: "text", text }] });
 const refuse = (text: string): Answer => ({ ...say(text), isError: true });
 
+// agent.CONNECT.3, agent.CONNECT.4
 /** Runs one tool on the planner. It answers with one message in a stream. */
 async function runTool(
-  { url, token }: Planner,
+  { url, secret }: Planner,
+  agent: string,
   name: string,
   input: unknown,
 ): Promise<Answer> {
   const response = await fetch(`${url}/mcp`, {
     method: "POST",
     headers: {
-      authorization: `Bearer ${token}`,
+      "x-planner-secret": secret,
+      [AGENT_HEADER]: encodeURIComponent(agent),
       accept: "application/json, text/event-stream",
       "content-type": "application/json",
     },
@@ -60,16 +61,10 @@ async function runTool(
       method: "tools/call",
       params: { name, arguments: input },
     }),
-    // The token goes to this address and nowhere else.
+    // The secret goes to this address and nowhere else.
     redirect: "error",
   });
   const text = await response.text();
-  if (response.status === 401) {
-    const variable = `${PRODUCT_NAME.toUpperCase()}_TOKEN`;
-    return refuse(
-      `${PRODUCT_NAME} does not accept the token in ${variable}. Ask the person to make a new one with "${PRODUCT_NAME} token create" and to put it in the .env file. Then try again. There is no need to connect again.`,
-    );
-  }
   const { result, error } = JSON.parse(
     text.match(/^data: (.+)$/m)?.[1] ?? text,
   );
@@ -80,7 +75,7 @@ async function runTool(
 /** Thrown when the planner said no, in words that the agent may see. */
 class Refused extends Error {}
 
-/** Asks what the token of an agent cannot, in the name of the person. */
+/** Asks what the tools of an agent cannot, in the name of the person. */
 async function asPerson<T>(
   { url, secret }: Planner,
   path: string,
@@ -120,7 +115,7 @@ function toolOf(server: McpServer, { mcpReq }: ServerContext) {
     server.server.getClientCapabilities() ??
     {};
   return {
-    name: (info?.title || info?.name || "unknown tool").slice(0, 100),
+    name: (info?.title?.trim() || info?.name.trim() || "Agent").slice(0, 100),
     // A tool that names no kind of form means this one.
     showsForms: Boolean(elicitation && (elicitation.form || !elicitation.url)),
   };
@@ -208,11 +203,11 @@ async function sendAnswer(
   );
 }
 
-// agent.TOKEN.2, agent.TOKEN.3, agent.CODEX.4, agent.OPENCODE.3
+// agent.TOKEN.3, agent.CODEX.4, agent.OPENCODE.3
 /**
  * Connects a coding tool to the planner over standard input and output. The
- * planner is looked up again for every call, so it can stop and start, or get
- * a new token, while the coding tool stays connected.
+ * planner is looked up again for every call, so it can stop and start, with a
+ * new secret each time, while the coding tool stays connected.
  */
 export function serveAgent(
   /** Throws an error that says what to do when there is nothing to use. */
@@ -234,7 +229,7 @@ export function serveAgent(
       return await work(planner);
     } catch (error) {
       if (error instanceof Refused) return refuse(error.message);
-      // The error is not passed on, because it can quote the token.
+      // The error is not passed on, because it can quote the secret.
       return refuse(
         `${PRODUCT_NAME} did not answer. Check with get_plan or search_plans whether anything changed before you try again.`,
       );
@@ -249,8 +244,10 @@ export function serveAgent(
         { inputRequired: { roundTimeoutMs: 60 * 60_000 } },
       );
       for (const [name, about] of Object.entries<AgentTool>(agentTools)) {
-        server.registerTool(name, about, (input: unknown) =>
-          withPlanner((planner) => runTool(planner, name, input)),
+        server.registerTool(name, about, (input: unknown, ctx) =>
+          withPlanner((planner) =>
+            runTool(planner, toolOf(server, ctx).name, name, input),
+          ),
         );
       }
 

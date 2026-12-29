@@ -14,7 +14,7 @@ export {
   type Thread,
 } from "./planFile.ts";
 export * from "./planText.ts";
-export { PRODUCT_NAME, signInPath } from "./product.ts";
+export { AGENT_HEADER, PRODUCT_NAME } from "./product.ts";
 export * from "./proposal.ts";
 export * from "./savingWarnings.ts";
 export * from "./trace.ts";

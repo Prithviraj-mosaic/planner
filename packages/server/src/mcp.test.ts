@@ -7,15 +7,20 @@ import {
   Client,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import { asProposal, type Proposal, parsePlanFile } from "@planner/schema";
+import {
+  AGENT_HEADER,
+  asProposal,
+  type Proposal,
+  parsePlanFile,
+} from "@planner/schema";
 import { desc } from "drizzle-orm";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import example from "../../../examples/notifications.json" with {
   type: "json",
 };
-import { createAgentToken, revokeAgentToken } from "./agentTokens.ts";
+import { agentCalled } from "./agents.ts";
 import { createApp } from "./app.ts";
-import type { Actor } from "./audit.ts";
+import { type Actor, listEvents } from "./audit.ts";
 import { resolveThread, startThread } from "./comments.ts";
 import { type Database, openDatabase } from "./database.ts";
 import { acceptSuggestion, listSuggestions } from "./glossary.ts";
@@ -28,7 +33,7 @@ import {
 } from "./plans.ts";
 import { createProject, localPerson } from "./projects.ts";
 import { openSigner, type Signer } from "./signing.ts";
-import { auditEvents, work as workTable } from "./tables.ts";
+import { agents, auditEvents, work as workTable } from "./tables.ts";
 import { mayEdit } from "./work.ts";
 
 const parsed = parsePlanFile(example);
@@ -40,15 +45,20 @@ let folder: string;
 let me: Actor;
 let signer: Signer;
 let url: string;
-let agent: { id: string; token: string };
+let agent: Actor;
 let client: Client;
 const closing: (() => unknown)[] = [];
 
-async function connect(token: string) {
+/** Connects as "planner mcp" does for a coding tool with this name. */
+async function connect(name: string, secret = "s") {
   const made = new Client({ name: "test", version: "1.0.0" });
+  const headers = {
+    "x-planner-secret": secret,
+    [AGENT_HEADER]: encodeURIComponent(name),
+  };
   await made.connect(
     new StreamableHTTPClientTransport(new URL(`${url}/mcp`), {
-      requestInit: { headers: { Authorization: `Bearer ${token}` } },
+      requestInit: { headers },
     }),
   );
   closing.unshift(() => made.close());
@@ -79,8 +89,8 @@ beforeAll(async () => {
   const { port } = server.address() as AddressInfo;
   hosts.push(`127.0.0.1:${port}`);
   url = `http://127.0.0.1:${port}`;
-  agent = await createAgentToken(db, me, "Claude Code");
-  client = await connect(agent.token);
+  agent = await agentCalled(db, "Claude Code");
+  client = await connect("Claude Code");
 });
 afterAll(async () => {
   for (const close of closing) await close();
@@ -119,7 +129,7 @@ async function begin(branch = "main") {
   return { projectId, planId, started, propose, approve, allowed };
 }
 
-test("mcp.TOOLS.1: only a working agent token gets in, and no tool approves", async () => {
+test("mcp.TOOLS.1, agent.CONNECT.3: only the planner's programs get in, and no tool approves", async () => {
   const { tools } = await client.listTools();
   expect(tools.map((tool) => tool.name).sort()).toEqual([
     "declare_patch",
@@ -133,11 +143,40 @@ test("mcp.TOOLS.1: only a working agent token gets in, and no tool approves", as
     "start_plan",
     "suggest_term",
   ]);
-  await expect(connect("wrong")).rejects.toThrow();
-  const other = await createAgentToken(db, me, "Other");
-  const second = await connect(other.token);
-  await revokeAgentToken(db, me, other.id);
-  await expect(second.listTools()).rejects.toThrow();
+  await expect(connect("Claude Code", "wrong")).rejects.toThrow();
+});
+
+test("agent.CONNECT.4: what a coding tool writes shows its name", async () => {
+  const { projectId, planId } = await begin();
+  const { id: threadId } = await startThread(
+    db,
+    me,
+    planId,
+    { kind: "node", id: "api" },
+    "Why?",
+  );
+  const names = ["Codex é", "  \n ", "Codex é", "x".repeat(300)];
+  for (const [index, name] of names.entries()) {
+    const by = await connect(name);
+    await call("reply_comment", { threadId, text: "Because." }, by);
+    const term = { projectId, term: `Term ${index}`, meaning: "M." };
+    await call("suggest_term", term, by);
+  }
+  const { threads } = await getPlan(db, planId);
+  const shown = ["Codex é", "Agent", "Codex é", "x".repeat(100)];
+  expect(threads[0]?.comments.map(({ author }) => author)).toEqual([
+    "You",
+    ...shown,
+  ]);
+  const suggested = await listSuggestions(db, projectId);
+  expect(suggested.map(({ suggestedBy }) => suggestedBy).sort()).toEqual(
+    [...shown].sort(),
+  );
+  const history = await listEvents(db, { projectId });
+  const replies = history.filter(({ action }) => action === "comment.reply");
+  expect(replies.map(({ actor }) => actor.name).reverse()).toEqual(shown);
+  const all = await db.select({ name: agents.name }).from(agents);
+  expect(all.filter(({ name }) => name === "Codex é")).toHaveLength(1);
 });
 
 test("mcp.TOOLS.1: start_plan makes a draft with a link, and keeps an existing plan", async () => {

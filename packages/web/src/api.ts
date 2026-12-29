@@ -1,12 +1,9 @@
 import type {
-  AgentToken,
   ApiProblem,
   ApprovalAnswer,
   AuditEvent,
-  DeviceList,
   GlossaryTerm,
   NewTerm,
-  Person,
   Plan,
   PlanFile,
   PlanTrace,
@@ -45,9 +42,6 @@ async function send<T>(
   );
 }
 
-export const isSignedOut = (error: unknown) =>
-  error instanceof ApiError && error.problem.code === "signed-out";
-
 /** Words for a person, whatever went wrong. */
 export function messageOf(error: unknown): string {
   if (!(error instanceof ApiError)) {
@@ -61,15 +55,6 @@ type Created = { id: string };
 
 // server.API.1
 export const api = {
-  signIn: (token: string) => send("POST", "/sign-in", { token }),
-  person: () => send<Person>("GET", "/person"),
-  tokens: () => send<AgentToken[]>("GET", "/tokens"),
-  createToken: (name: string) =>
-    send<{ token: string }>("POST", "/tokens", { name }),
-  revokeToken: (id: string) => send("DELETE", `/tokens/${id}`),
-  devices: () => send<DeviceList>("GET", "/devices"),
-  addDevice: () => send<{ address: string }>("POST", "/devices"),
-  removeDevice: (id: string) => send("DELETE", `/devices/${id}`),
   projects: () => send<ProjectSummary[]>("GET", "/projects"),
   createProject: (name: string) => send<Created>("POST", "/projects", { name }),
   renameProject: (id: string, name: string) =>

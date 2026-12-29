@@ -1,7 +1,7 @@
 import type { AuditEvent } from "@planner/schema";
 import { desc, eq } from "drizzle-orm";
 import type { Database } from "./database.ts";
-import { auditEvents } from "./tables.ts";
+import { agents, auditEvents, people } from "./tables.ts";
 
 /** Who is making a change. */
 export type Actor = { kind: "person" | "agent"; id: string };
@@ -36,28 +36,39 @@ export async function change<T>(
   });
 }
 
-/** What happened in a project, newest first. */
+// agent.CONNECT.4
+/** What happened in a project or to one thing, newest first, and by whom. */
 export async function listEvents(
   db: Database,
-  projectId: string,
+  about: { projectId: string } | { subjectId: string },
 ): Promise<AuditEvent[]> {
   const rows = await db
-    .select()
+    .select({
+      event: auditEvents,
+      person: people.name,
+      agent: agents.name,
+    })
     .from(auditEvents)
-    .where(eq(auditEvents.projectId, projectId))
+    .leftJoin(people, eq(people.id, auditEvents.actorId))
+    .leftJoin(agents, eq(agents.id, auditEvents.actorId))
+    .where(
+      "projectId" in about
+        ? eq(auditEvents.projectId, about.projectId)
+        : eq(auditEvents.subjectId, about.subjectId),
+    )
     .orderBy(desc(auditEvents.position))
     .limit(500);
-  return rows.map(toEvent);
-}
-
-export function toEvent(row: typeof auditEvents.$inferSelect): AuditEvent {
-  return {
-    id: row.id,
-    actor: { kind: row.actorKind, id: row.actorId },
-    action: row.action,
-    planId: row.planId,
-    subjectId: row.subjectId,
-    detail: row.detail,
-    createdAt: row.createdAt.toISOString(),
-  };
+  return rows.map(({ event, person, agent }) => ({
+    id: event.id,
+    actor: {
+      kind: event.actorKind,
+      id: event.actorId,
+      name: person ?? agent ?? "Unknown",
+    },
+    action: event.action,
+    planId: event.planId,
+    subjectId: event.subjectId,
+    detail: event.detail,
+    createdAt: event.createdAt.toISOString(),
+  }));
 }

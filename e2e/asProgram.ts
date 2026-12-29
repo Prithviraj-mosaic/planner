@@ -1,29 +1,30 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type FullConfig, request } from "@playwright/test";
-import { dataFolder, storageState } from "./places.ts";
+import { AGENT_HEADER } from "../packages/schema/src/product.ts";
+import { dataFolder } from "./places.ts";
+
+/** Shows the test server that this is one of the planner's own programs. */
+async function asProgram() {
+  const file = await readFile(join(dataFolder, "running.json"), "utf8");
+  return {
+    "x-planner-secret": JSON.parse(file).secret,
+    "content-type": "application/json",
+  };
+}
 
 /** Asks the test server for something, as the command line does. */
 async function askLocally(
   baseURL: string,
   path: string,
-  body?: object,
+  body: object,
   method = "POST",
 ) {
-  const file = await readFile(join(dataFolder, "running.json"), "utf8");
   const response = await fetch(`${baseURL}/api/local${path}`, {
     method,
-    headers: {
-      "x-planner-secret": JSON.parse(file).secret,
-      "content-type": "application/json",
-    },
-    ...(body && { body: JSON.stringify(body) }),
+    headers: await asProgram(),
+    body: JSON.stringify(body),
   });
   return JSON.parse(await response.text());
-}
-
-export async function newToken(baseURL: string): Promise<string> {
-  return (await askLocally(baseURL, "/sign-in-link")).token;
 }
 
 /** Approves a revision, as "planner mcp" does after the form was answered. */
@@ -40,17 +41,14 @@ export const connectFolder = (
   folder: string,
 ) => askLocally(baseURL, `/projects/${projectId}/folder`, { folder }, "PUT");
 
-/** Calls an MCP tool as a new agent called "Claude Code". */
+/** Calls a planner tool as Claude Code, through "planner mcp". */
 export async function callTool(baseURL: string, name: string, input: object) {
-  const { token } = await askLocally(baseURL, "/tokens", {
-    name: "Claude Code",
-  });
   const response = await fetch(`${baseURL}/mcp`, {
     method: "POST",
     headers: {
-      authorization: `Bearer ${token}`,
+      ...(await asProgram()),
+      [AGENT_HEADER]: encodeURIComponent("Claude Code"),
       accept: "application/json, text/event-stream",
-      "content-type": "application/json",
     },
     body: JSON.stringify({
       jsonrpc: "2.0",
@@ -61,15 +59,4 @@ export async function callTool(baseURL: string, name: string, input: object) {
   });
   const text = await response.text();
   if (!response.ok || text.includes('"isError":true')) throw new Error(text);
-}
-
-/** Signs in once, so every test starts signed in. */
-export default async function signIn(config: FullConfig) {
-  const baseURL = config.projects[0]?.use.baseURL ?? "";
-  const context = await request.newContext({ baseURL });
-  const token = await newToken(baseURL);
-  const response = await context.post("/api/sign-in", { data: { token } });
-  if (!response.ok()) throw new Error("The tests could not sign in.");
-  await context.storageState({ path: storageState });
-  await context.dispose();
 }

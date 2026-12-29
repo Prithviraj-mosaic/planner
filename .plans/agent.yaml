@@ -1,19 +1,19 @@
 # Written by planner and signed. Changing it breaks the signature.
 format: planner-plan
 version: 1
-revision: 2
-contentHash: 00ae223e0a9cccb0a944397edba6bb169e371aaeb3207b0ac81928225959cfa6
+revision: 4
+contentHash: 51c2548ee58c4fa37a7ac9a2f7ba34a01e29c0d3099003c2d18e107b1e689ae6
 approvals:
   - approver: 9b947bc0-5c33-4cc7-b021-6f225b848e7e
-    approvedAt: 2026-12-29T05:05:54.177Z
-    signature: ySAmbCmLnln/nFQQzE2SP9pGI/kDt3Qe5/u7fU1mibBDOM/enjzX5wByaaAQCCTdcY2VPBfeKxYWI2ff6bTTBQ==
+    approvedAt: 2026-12-29T12:49:41.379Z
+    signature: t/AcWTWhsHv/oz9cv5GN34++aRZKyOinnHo1jdFEXrRBy9W28MaQhbbxlkMXtta+wv8lBFWnbpbORfq7LiPkBQ==
     key: 5e4cea3169ee81a9
 plan:
   schemaVersion: 1
   project: 0d1bec48-ed19-4570-b978-cf24793b334d
   feature: agent
   title: "Other coding agents: Codex, OpenCode and the rest"
-  summary: "Someone who uses Codex or OpenCode gets the same flow as with Claude Code: the agent sends a plan, a person approves it, and edits without an approved plan are refused. Every tool connects through one planner command that loads the token from .env itself and never prints it. A person who works from elsewhere and cannot open the planner page can read a plan in the chat and approve it in a form that their coding tool shows."
+  summary: "Someone who uses Codex or OpenCode gets the same flow as with Claude Code: the agent sends a plan, a person approves it, and edits without an approved plan are refused. The planner becomes a tool for one developer on one computer: there are no agent tokens, no sign-in and no access for other devices until the central server of stage 5. A person who is away from the computer can read a plan in the chat and approve it in a form that their coding tool shows."
   nodes:
     - id: edit-check
       type: other
@@ -38,7 +38,7 @@ plan:
     - id: token-bridge
       type: other
       title: Planner connection
-      description: One command that Claude Code, Codex and OpenCode each start on this computer. It loads the token from .env into its own memory, signs in to the planner server and passes messages both ways. The token is never printed or handed to the coding tool.
+      description: One command that Claude Code, Codex and OpenCode each start on this computer. It finds the running planner in the planner's own data folder, proves itself with the secret that the planner writes there at every start, and passes messages both ways. The person sets up nothing for this.
       group: Command line
     - id: chat-approval
       type: other
@@ -68,12 +68,17 @@ plan:
     - id: server
       type: api
       title: Planner server
-      description: Holds plans, approvals and patches, and answers whether a branch may be edited. It also writes the text of a plan for the chat, and accepts an approval from the form when the project allows it.
+      description: Holds plans, approvals and patches, and answers whether a branch may be edited. It also writes the text of a plan for the chat, and accepts an approval from the form when the project allows it. It only answers this computer. It tells the planner page and the agent tools apart, so it can record who did what, but nobody signs in.
+      group: Server
+    - id: agent-records
+      type: database
+      title: Agent records
+      description: One record for each coding tool, with its name, so comments, suggestions and the history can say who wrote them. It replaces the table of agent tokens and holds nothing secret.
       group: Server
     - id: planner-page
       type: ui
       title: Planner page
-      description: Where a person reviews plans in the browser. It gets a setting for each project that allows approving in the chat, and shows which approvals were made that way.
+      description: Where a person reviews plans in the browser. It opens at its address without signing in. It has a setting for each project that allows approving in the chat, and shows which approvals were made that way. Its sections for agent tokens and for phones are removed.
       group: Browser
   links:
     - id: l1
@@ -99,7 +104,7 @@ plan:
     - id: l6
       from: token-bridge
       to: server
-      label: signs in with the token from .env and passes messages on
+      label: shows the secret of the running planner, names the coding tool and passes messages on
     - id: l7
       from: setup
       to: skill
@@ -131,7 +136,7 @@ plan:
     - id: l14
       from: doctor
       to: server
-      label: checks that it runs and accepts the token
+      label: checks that it runs and answers
     - id: l15
       from: token-bridge
       to: chat-approval
@@ -143,7 +148,11 @@ plan:
     - id: l17
       from: planner-page
       to: server
-      label: turns approving in the chat on or off
+      label: reads and changes plans in the name of the person, without signing in
+    - id: l18
+      from: server
+      to: agent-records
+      label: looks up the coding tool by name, and adds it the first time
   steps:
     - id: agent.HOOK.1
       nodeId: claude-adapter
@@ -165,13 +174,45 @@ plan:
       nodeId: skill
       text: The skill says that changes to a plan can be asked for in the chat, and that an ordinary chat message never approves a plan.
       retired: false
-    - id: agent.TOKEN.1
-      nodeId: token-bridge
-      text: "Already built: Claude Code signs in with PLANNER_TOKEN from a .env file, and the token is only sent to this computer."
+    - id: agent.LOCAL.1
+      nodeId: planner-page
+      text: planner start prints one address that stays the same. Opening it on this computer shows the plans at once, without a sign-in link or a cookie, also after a restart. An old sign-in address opens the start page.
       retired: false
-    - id: agent.TOKEN.2
+    - id: agent.LOCAL.2
+      nodeId: server
+      text: The planner only answers this computer. The --lan option, the address for phones and the list of devices are gone.
+      retired: false
+    - id: agent.LOCAL.3
+      nodeId: server
+      text: A change made in the name of the person is only accepted from the planner page, or from the planner's own programs with the secret. A request from another website, or one that does not say where it comes from, is refused and changes nothing.
+      retired: false
+    - id: agent.LOCAL.4
+      nodeId: server
+      text: Updating removes the saved browser sign-ins. Plans, the person's name and the signing key stay, and approvals made before the update can still be checked.
+      retired: false
+    - id: agent.CONNECT.1
       nodeId: token-bridge
-      text: The planner connection loads the token from .env itself. The token is not in its output, its error messages, its command line or any settings file.
+      text: After planner start and planner init, the planner tools work without any token or other setup. A PLANNER_TOKEN that is still in a .env file or in the environment is not read.
+      retired: false
+    - id: agent.CONNECT.2
+      nodeId: server
+      text: The planner tools only answer the planner's own programs on this computer. A request from a website, without the secret, or with an old agent token is refused.
+      retired: false
+    - id: agent.CONNECT.3
+      nodeId: server
+      text: What comes in through the planner tools is recorded as made by an agent, never by the person. None of these tools can approve a plan, accept a step or turn on approving in the chat. Only the person's answer in the form approves.
+      retired: false
+    - id: agent.CONNECT.4
+      nodeId: agent-records
+      text: Comments, suggested terms and the history show the name of the coding tool, such as Claude Code. A tool that gives no name is shown as Agent.
+      retired: false
+    - id: agent.CONNECT.5
+      nodeId: agent-records
+      text: Updating keeps every earlier comment, suggestion and history entry with its author, and removes the stored token hashes. A backup made before the update can still be restored.
+      retired: false
+    - id: agent.CONNECT.6
+      nodeId: planner-page
+      text: The section for agent tokens, the planner token command and the server routes behind them are gone, and no page, message, guide or skill tells a person to make a token or to sign in.
       retired: false
     - id: agent.TOKEN.3
       nodeId: token-bridge
@@ -179,7 +220,7 @@ plan:
       retired: false
     - id: agent.TOKEN.4
       nodeId: setup
-      text: planner init moves a Claude Code connection that it made earlier, which prints the sign-in header to Claude Code, to the new command. A connection that a person changed is kept, and the text to change by hand is printed.
+      text: planner init replaces a Claude Code connection that it made earlier, which needed a token, with the planner command. A connection that a person changed is kept, and the text to change by hand is printed.
       retired: false
     - id: agent.GUARD.1
       nodeId: edit-check
@@ -207,7 +248,7 @@ plan:
       retired: false
     - id: agent.CHAT.2
       nodeId: planner-page
-      text: Approving in the chat is off until a person turns it on for a project in the planner page. An agent can neither turn it on nor approve with its token.
+      text: Approving in the chat is off until a person turns it on for a project in the planner page. No planner tool can turn it on.
       retired: false
     - id: agent.CHAT.3
       nodeId: chat-approval
@@ -255,7 +296,7 @@ plan:
       retired: false
     - id: agent.CODEX.4
       nodeId: token-bridge
-      text: Codex reaches the planner tools through the planner connection, with a token that is only in .env.
+      text: Codex reaches the planner tools through the planner connection, without a token.
       retired: false
     - id: agent.OPENCODE.1
       nodeId: opencode-plugin
@@ -267,7 +308,7 @@ plan:
       retired: false
     - id: agent.OPENCODE.3
       nodeId: token-bridge
-      text: OpenCode reaches the planner tools through the planner connection, with a token that is only in .env.
+      text: OpenCode reaches the planner tools through the planner connection, without a token.
       retired: false
     - id: agent.OTHER.1
       nodeId: setup
@@ -283,23 +324,87 @@ plan:
       retired: false
     - id: agent.DOCTOR.1
       nodeId: doctor
-      text: planner doctor says for each tool whether the server, token, connection, skill and hook are in place, and how to fix each part that is missing.
+      text: planner doctor says for each tool whether the server, connection, skill and hook are in place, and how to fix each part that is missing.
       retired: false
     - id: agent.DOCTOR.2
       nodeId: doctor
-      text: planner doctor says plainly what it cannot see, such as whether Codex trusts the hook, and never prints the token.
+      text: planner doctor says plainly what it cannot see, such as whether Codex trusts the hook, and never prints the secret of the running planner.
       retired: false
+    - id: agent.TOKEN.1
+      nodeId: token-bridge
+      text: "Already built: Claude Code signs in with PLANNER_TOKEN from a .env file, and the token is only sent to this computer."
+      retired: true
+    - id: agent.TOKEN.2
+      nodeId: token-bridge
+      text: The planner connection loads the token from .env itself. The token is not in its output, its error messages, its command line or any settings file.
+      retired: true
   decisions:
-    - id: token-from-env-file
-      choice: All three tools start the same planner command, which loads .env itself. No helper prints the sign-in header any more.
-      reason: A helper's output goes to the coding tool and not to the terminal, but the tool then holds the token and could write it to a log. With one command the token stays inside the planner's own programs. It also means one thing to build and test instead of three.
+    - id: no-sign-in
+      choice: Signing in to the planner page is removed. Whoever uses this computer is the person. This replaces the decision in revision 3 to keep the sign-in links.
+      reason: "Hriday wants one developer on one computer for now, with as little to set up as possible. What is lost: any program on this computer, and any other user of it, can open the plans. An agent that sets out to approve its own plan with a shell command could do so by pretending to be the page. Until now it would first have had to read the planner's secret. The README says this plainly."
       rejected:
-        - option: A helper command that prints the header, as Claude Code uses today
-          why: The token leaves the planner's programs, and OpenCode documents no such helper.
-        - option: Set PLANNER_TOKEN as an environment variable
-          why: Each person has to set it up and restart their terminal, and every program they start can read it.
-        - option: Write the token into the settings of each tool
-          why: Those files are normally committed.
+        - option: Let the page sign itself in with a hidden cookie
+          why: A program can fetch that cookie as easily as the page, so it keeps the code without real protection.
+        - option: Keep the link that works once
+          why: It is the step that Hriday wants to remove.
+    - id: one-computer
+      choice: The --lan option goes away together with sign-in. From a phone, a person reviews and approves in the chat.
+      reason: Without sign-in, anyone on the same network could approve plans. Approving in the chat already works from anywhere. The setting for it has to be turned on at the computer. The page keeps working in a narrow window.
+      rejected:
+        - option: Keep --lan without sign-in
+          why: Everyone on the network could read, change and approve plans.
+        - option: Keep sign-in only for --lan
+          why: It keeps almost all of the code that this is meant to remove.
+    - id: website-check-stays
+      choice: The checks that stop other websites from using the planner stay, and changes must now also say that they come from the planner page.
+      reason: Any website open in the browser can send requests to this computer. These checks need nothing from the person. They also stop an agent from approving by accident with a simple request.
+      rejected:
+        - option: Remove these checks too
+          why: Any website could then approve or delete plans in the background.
+    - id: signatures-stay
+      choice: Approvals are still signed.
+      reason: The check of a pull request reads only the repository and needs the signature to know that a plan was not changed after it was approved. The planner makes and uses the key by itself.
+      rejected:
+        - option: Remove signing as well
+          why: The check could not tell an approved plan from an edited file.
+    - id: no-agent-tokens
+      choice: Agent tokens are removed. The planner connection proves itself with the secret that the planner already writes to its own data folder at every start, as the edit check and the approval form do today. This replaces the earlier decision to load a token from .env.
+      reason: "On one computer with one person, a token adds steps and protects little: any program that runs as you can already read that secret. The secret needs no setup and changes at every start. It also tells the agent's tools apart from the planner page. What is lost is cutting off one agent on its own. To cut off every agent, stop the planner."
+      rejected:
+        - option: Keep tokens, but let the planner make and store one by itself
+          why: It hides the steps but keeps the table, the commands, the page section and the ways it can fail.
+        - option: Remove the secret as well
+          why: It is built, nobody sees it, and the edit check and the approval form use it.
+    - id: sign-in-returns-later
+      choice: Accounts, sign-in, tokens and access from other devices come back with the central server of stage 5. The notes for that stage in the build plan stay.
+      reason: There, several people and their agents reach the planner from other computers, so each one must show who they are. Until then the code is removed, not hidden behind a setting. It stays in the Git history.
+      rejected:
+        - option: Keep the code and turn it off
+          why: Unused sign-in code still has to be tested and kept safe, and stage 5 will tie it to user accounts anyway.
+    - id: tool-name
+      choice: The name of an agent is the one its coding tool gives when it connects. The planner shows it, but never uses it to decide what is allowed.
+      reason: A tool can give any name, so it is a label and not a proof. An earlier token with the same name becomes that agent's record.
+      rejected:
+        - option: Ask the person to name each agent
+          why: It brings back a setup step.
+    - id: one-way-update
+      choice: The update removes the token hashes and the browser sign-ins from the data for good. The README says to run planner backup before updating.
+      reason: Secrets that nothing uses should not be kept. An older version of the planner cannot open the data after the update, so a backup is the way back.
+      rejected:
+        - option: Leave the old columns in place
+          why: Every new agent record would need a made-up token hash.
+    - id: old-env-files
+      choice: The planner does not change or delete any .env file. A PLANNER_TOKEN line that is left there does nothing, and the person can remove it.
+      reason: Those files belong to the person and can hold other secrets.
+      rejected:
+        - option: Let planner init remove the line
+          why: It would have to read and rewrite a file with secrets.
+    - id: new-step-ids
+      choice: agent.TOKEN.1 and agent.TOKEN.2 are retired, and new steps in the sections LOCAL and CONNECT say what is true now. agent.TOKEN.3 and agent.TOKEN.4 keep their IDs. In the build plan, auth.PERSON.1, auth.AGENT.1, auth.AGENT.3, auth.DEVICE.1, auth.DEVICE.2 and server.LAN.1 are marked as retired.
+      reason: The retired steps describe tokens, sign-in and other devices. The two that stay are about staying connected and replacing old settings, which stays true. IDs are never used again for something else.
+      rejected:
+        - option: Rewrite the old steps
+          why: An ID would then mean something different in older code and approvals.
     - id: chat-form
       choice: Approving in the chat uses a form that the planner asks the coding tool to show (called elicitation in MCP), not a message such as "approved".
       reason: The tool shows the form and returns the answer, so the agent does not write it. Claude Code and OpenCode document such forms, and Codex has a setting for them.
@@ -318,7 +423,7 @@ plan:
           why: Remote use is the reason for this part, and it is the least proven.
     - id: chat-limits
       choice: Approving in the chat is off by default, and the setting explains its risk.
-      reason: The form stops an agent from approving by mistake. It does not stop a program that runs as you on this computer and pretends to be a coding tool. Such a program can already read your files and make itself a sign-in link, but the form is one more way in. Claude Code also lets a person set up a hook that answers forms automatically.
+      reason: The form stops an agent from approving by mistake. It does not stop a program that runs as you on this computer and pretends to be a coding tool or the planner page. Claude Code also lets a person set up a hook that answers forms automatically.
       rejected:
         - option: On for every project
           why: People who always use the planner page would get a risk without a benefit.
@@ -367,7 +472,7 @@ plan:
         - option: Refuse shell commands without a plan
           why: The agent could not read code or run tests before it drafts.
     - id: earlier-steps
-      choice: The six agent steps that are already built are part of this plan. The text of agent.SKILL.3 changes, because approving is no longer possible only in the planner page.
+      choice: The agent steps that were built before this plan are part of it. The text of agent.SKILL.3 changes, because approving is no longer possible only in the planner page.
       reason: This plan uses the IDs from the build plan, which start with agent. The check reports every ID that a plan does not list, so leaving them out would make it fail.
       rejected:
         - option: Another feature name
@@ -380,32 +485,41 @@ plan:
           why: The check could never pass.
   layout:
     edit-check:
-      x: 1565
-      y: 943
+      x: 2032
+      y: 528
     claude-adapter:
-      x: 2044
-      y: 267
+      x: 2792
+      y: 352
     codex-adapter:
-      x: 1648
+      x: 2412
       y: 352
     opencode-plugin:
-      x: 1268
+      x: 1652
       y: 352
     token-bridge:
-      x: 352
-      y: 745
+      x: 688
+      y: -572
+    chat-approval:
+      x: 380
+      y: 528
     skill:
-      x: 1000
-      y: 548
+      x: 2032
+      y: 352
     setup:
-      x: 958
-      y: -501
+      x: 1842
+      y: 176
     commit-check:
-      x: 147
-      y: 459
+      x: 1272
+      y: 352
     doctor:
-      x: 548
-      y: -1010
+      x: 1387
+      y: -646
     server:
-      x: 885
-      y: 1396
+      x: 1076
+      y: 1224
+    agent-records:
+      x: 912
+      y: 1606
+    planner-page:
+      x: 0
+      y: 528

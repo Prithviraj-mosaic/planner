@@ -9,8 +9,7 @@ import { localPerson } from "./projects.ts";
 import { newSecret } from "./secrets.ts";
 import { openSigner } from "./signing.ts";
 
-type Answer = Parameters<typeof createAdaptorServer>[0]["fetch"];
-
+// agent.LOCAL.2
 /** Only this computer can reach this address. */
 const HOST = "127.0.0.1";
 
@@ -21,8 +20,6 @@ export type StartOptions = {
   webFolder?: string;
   /** Another address that shows the canvas, used while developing. */
   canvasHost?: string;
-  /** The address of this computer that other devices may use. */
-  network?: string;
 };
 
 // server.START.1
@@ -32,7 +29,6 @@ export async function start({
   port,
   webFolder,
   canvasHost,
-  network,
 }: StartOptions) {
   const lock = await claim(folder);
   const undo: (() => Promise<unknown>)[] = [lock.release];
@@ -46,12 +42,10 @@ export async function start({
     const signer = await openSigner(db, person.id, folder);
     const secret = newSecret();
     const hosts: string[] = canvasHost ? [canvasHost] : [];
-    let away: { network: string } | undefined;
     const app = createApp({
       db,
       personId: person.id,
       hosts: () => hosts,
-      network: () => away?.network,
       secret,
       signer,
     });
@@ -59,40 +53,27 @@ export async function start({
       app.use("*", serveStatic({ root: webFolder }));
       const page = serveStatic({ path: join(webFolder, "index.html") });
       app.get("/plans/:id", page);
-      app.get("/sign-in", page);
+      // agent.LOCAL.1: bookmarks from when this address signed a browser in.
+      app.get("/sign-in", (c) => c.redirect("/"));
     }
-    const listen = async (fetch: Answer, host: string, at: number) => {
-      const server = createAdaptorServer({ fetch });
-      await new Promise<void>((resolve, reject) => {
-        server.once("error", reject);
-        server.listen(at, host, resolve);
-      });
-      undo.push(
-        () =>
-          new Promise((resolve) => {
-            server.close(resolve);
-            if ("closeAllConnections" in server) server.closeAllConnections();
-          }),
-      );
-      return (server.address() as AddressInfo).port;
-    };
-    const used = await listen(app.fetch, HOST, port);
+    const server = createAdaptorServer({ fetch: app.fetch });
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(port, HOST, resolve);
+    });
+    undo.push(
+      () =>
+        new Promise((resolve) => {
+          server.close(resolve);
+          if ("closeAllConnections" in server) server.closeAllConnections();
+        }),
+    );
+    const { port: used } = server.address() as AddressInfo;
     hosts.push(`${HOST}:${used}`, `localhost:${used}`);
     const url = `http://${HOST}:${used}`;
     const canvas = canvasHost ? `http://${canvasHost}` : url;
-    // server.LAN.1
-    // A second listener, so the app knows which requests are from the network.
-    if (network) {
-      hosts.push(`${network}:${used}`);
-      await listen(
-        (request, env) => app.fetch(request, { ...env, fromNetwork: true }),
-        network,
-        used,
-      );
-      away = { network: `http://${network}:${used}` };
-    }
-    await lock.announce({ url, canvas, secret, ...away });
-    return { url, close, ...away };
+    await lock.announce({ url, canvas, secret });
+    return { url, canvas, close };
   } catch (error) {
     await close();
     throw error;

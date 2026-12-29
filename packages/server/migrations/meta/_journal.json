@@ -85,6 +85,13 @@
       "when": 1798532550656,
       "tag": "0011_chat_approval",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798548956520,
+      "tag": "0012_agents",
+      "breakpoints": true
     }
   ]
 }

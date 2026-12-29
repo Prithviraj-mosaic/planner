@@ -15,9 +15,9 @@ import { promisify } from "node:util";
 import type { EditAnswer } from "@planner/schema";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { check } from "./check.ts";
+import { findPlanner } from "./connection.ts";
 import { preEdit } from "./hook.ts";
 import { init } from "./init.ts";
-import { findPlanner, mcpHeaders } from "./token.ts";
 
 const run = promisify(execFile);
 const PROJECT = "11111111-2222-4333-8444-555555555555";
@@ -31,7 +31,6 @@ beforeEach(async () => {
   repo = join(folder, "shop");
   await run("git", ["init", "-q", "-b", "main", repo]);
   vi.stubEnv("PLANNER_DATA_DIR", join(folder, "data"));
-  vi.stubEnv("PLANNER_TOKEN", "");
   asked = [];
 });
 afterEach(async () => {
@@ -166,7 +165,7 @@ test("agent.INIT.1: settings that are already there stay", async () => {
     '{\n\t"mcpServers": {\n\t\t"mine": { "command": "x" }\n\t}\n}\n',
   );
   await writeFile(join(repo, ...(files[3] ?? "").split("/")), "My own skill.");
-  const said = (await init(repo, undefined, folder)).join("\n");
+  const said = (await init(repo)).join("\n");
   const [, mcp = "", settings = "", skill] = await readAll();
   expect(JSON.parse(mcp).mcpServers.mine).toEqual({ command: "x" });
   expect(JSON.parse(mcp).mcpServers.planner).toEqual(connection);
@@ -181,43 +180,18 @@ test("agent.INIT.1: settings that are already there stay", async () => {
   ]);
   expect(skill).toBe("My own skill.");
   expect(said).toContain("differs from the one");
-  expect(said).toContain("PLANNER_TOKEN is not set");
+  // agent.CONNECT.6: there is nothing to sign in with.
+  expect(said).not.toMatch(/token|sign in/i);
 });
 
-test("agent.TOKEN.1: the token comes from .env, the repository first, and stays here", async () => {
-  const url = "http://127.0.0.1:4317/mcp";
-  const headers = (at?: string) => mcpHeaders(repo, at, folder);
-  expect(await headers(url)).toEqual({});
-  await writeFile(join(folder, ".env"), 'A=1\r\nPLANNER_TOKEN="shared"\r\n');
-  expect(await headers(url)).toEqual({ Authorization: "Bearer shared" });
-  await writeFile(join(repo, ".env"), "\uFEFFPLANNER_TOKEN=own # mine\n");
-  expect(await headers(url)).toEqual({ Authorization: "Bearer own" });
-  for (const other of [
-    undefined,
-    "http://evil.test/mcp",
-    "http://127.0.0.1@evil.test/mcp",
-    "http://127.0.0.1.evil.test/mcp",
-  ]) {
-    expect(await headers(other)).toEqual({});
-  }
-});
-
-test("agent.TOKEN.2: the planner is found with a token, or it says what to do", async () => {
-  const find = () => findPlanner(join(repo, "src"), folder);
-  await expect(find()).rejects.toThrow('start it with "planner start"');
+test("agent.CONNECT.1: the planner is found without a token, or it says what to do", async () => {
+  await expect(findPlanner()).rejects.toThrow('start it with "planner start"');
   const url = await serve({ allowed: true, reason: "" });
-  await connect();
-  await expect(find()).rejects.toThrow("There is no PLANNER_TOKEN");
-  vi.stubEnv("PLANNER_TOKEN", "variable");
-  const secret = "s";
-  expect(await find()).toEqual({ url, token: "variable", secret });
-  await writeFile(join(repo, ".env"), "PLANNER_TOKEN=own\n");
-  expect(await find()).toEqual({ url, token: "own", secret });
+  expect(await findPlanner()).toEqual({ url, secret: "s" });
 });
 
 test("agent.TOKEN.4: init replaces the connection it made earlier, but not a changed one", async () => {
   await serve({ allowed: true, reason: "" });
-  await writeFile(join(repo, ".env"), "PLANNER_TOKEN=own\n");
   const old = {
     type: "http",
     url: "http://127.0.0.1:4400/mcp",
@@ -226,7 +200,7 @@ test("agent.TOKEN.4: init replaces the connection it made earlier, but not a cha
   const after = async (planner: object) => {
     const text = JSON.stringify({ mcpServers: { planner } });
     await writeFile(join(repo, ".mcp.json"), text);
-    const said = (await init(repo, undefined, folder)).join("\n");
+    const said = (await init(repo)).join("\n");
     const [, mcp = ""] = await readAll();
     return { said, planner: JSON.parse(mcp).mcpServers.planner };
   };
@@ -234,9 +208,7 @@ test("agent.TOKEN.4: init replaces the connection it made earlier, but not a cha
   for (const earlier of [old, { ...old, headersHelper }]) {
     const { said, planner } = await after(earlier);
     expect(planner).toEqual(connection);
-    expect(said).not.toContain("is not set");
     expect(said).not.toContain("was kept");
-    expect(said).toContain("Add .env to .gitignore");
   }
   for (const mine of [
     { ...old, headers: { Authorization: `Bearer \${OTHER}` } },
