@@ -1,8 +1,9 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { PRODUCT_NAME } from "@planner/schema/product";
-import { DEFAULT_PORT, dataFolder, findRunning } from "@planner/server";
+import { dataFolder, findRunning } from "@planner/server";
 import { ask } from "./local.ts";
 import { git, PROJECT_FILE, projectIn, readIfThere } from "./repository.ts";
 import { ownFolder, TOKEN, tokenInFiles } from "./token.ts";
@@ -43,22 +44,31 @@ function editJson(
   return `${JSON.stringify(next, null, indent)}\n`;
 }
 
-/** Prints the token from a .env file. A computer without it still connects. */
-const headersHelper = `${PRODUCT_NAME} hook mcp-headers || echo {}`;
+/** The command that signs in by itself. It holds no path of this computer. */
+const connection = { type: "stdio", command: PRODUCT_NAME, args: ["mcp"] };
 
-/** Adds the server. One that is already there only learns to read .env. */
-const withServer = (file: string, url: string) => (json: Json) => {
+/** Whether a connection is exactly as this program wrote it before. */
+function isEarlier(server: Json): boolean {
+  const { type, url, headers, headersHelper, ...rest } = server;
+  const helper = `${PRODUCT_NAME} hook mcp-headers || echo {}`;
+  return (
+    type === "http" &&
+    /^http:\/\/127\.0\.0\.1:\d+\/mcp$/.test(String(url)) &&
+    isDeepStrictEqual(headers, { Authorization: `Bearer \${${TOKEN}}` }) &&
+    (headersHelper === undefined || headersHelper === helper) &&
+    Object.keys(rest).length === 0
+  );
+}
+
+// agent.TOKEN.4
+/** Adds the connection, or replaces the one this program made earlier. */
+const withServer = (file: string) => (json: Json) => {
   const servers = part(json, "mcpServers", file);
-  const headers = { Authorization: `Bearer \${${TOKEN}}` };
-  const old = servers[PRODUCT_NAME] as Json | undefined;
-  // Someone who signs in another way has other headers, which stay.
-  const isOurs = JSON.stringify(old?.headers) === JSON.stringify(headers);
-  if (old && (old.headersHelper || !isOurs)) return json;
-  const server = {
-    ...(old ?? { type: "http", url: `${url}/mcp`, headers }),
-    headersHelper,
-  };
-  return { ...json, mcpServers: { ...servers, [PRODUCT_NAME]: server } };
+  const old = servers[PRODUCT_NAME];
+  if (old !== undefined && !isEarlier(part(servers, PRODUCT_NAME, file))) {
+    return json;
+  }
+  return { ...json, mcpServers: { ...servers, [PRODUCT_NAME]: connection } };
 };
 
 /** Adds the hook, or corrects it when this program was moved. */
@@ -149,13 +159,8 @@ export async function init(
     fileURLToPath(new URL(`../skills/${SKILL}`, import.meta.url)),
   );
   const running = await findRunning(dataFolder());
-  const url = running?.url ?? `http://127.0.0.1:${DEFAULT_PORT}`;
 
-  const nextMcp = editJson(
-    mcp ?? null,
-    ".mcp.json",
-    withServer(".mcp.json", url),
-  );
+  const nextMcp = editJson(mcp ?? null, ".mcp.json", withServer(".mcp.json"));
   const nextHook = editJson(hook ?? null, settings, withHook(settings));
   const id = await findProject(
     project ? projectIn(project) : null,
@@ -185,6 +190,15 @@ export async function init(
     await mkdir(dirname(join(root, file)), { recursive: true });
     await writeFile(join(root, file), after);
     said.push(`${before == null ? "Added  " : "Changed"}  ${file}`);
+  }
+
+  const used = JSON.parse(nextMcp ?? "{}").mcpServers[PRODUCT_NAME];
+  if (!isDeepStrictEqual(used, connection)) {
+    said.push(
+      "",
+      `"${PRODUCT_NAME}" in .mcp.json was changed by someone, so it was kept. To let ${PRODUCT_NAME} sign in by itself, replace it with:`,
+      `"${PRODUCT_NAME}": ${JSON.stringify(connection)}`,
+    );
   }
 
   const plain = (text: string | null | undefined) =>

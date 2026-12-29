@@ -191,6 +191,19 @@ program
     if (!(await check(folder, options))) process.exitCode = 1;
   });
 
+// agent.TOKEN.2
+program
+  .command("mcp")
+  .description("Connect a coding tool, which starts this on its own.")
+  .action(async () => {
+    const [{ serveAgent }, { findPlanner }] = await Promise.all([
+      import("@planner/server/agentConnection"),
+      import("./token.ts"),
+    ]);
+    const folder = process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
+    serveAgent(() => findPlanner(folder));
+  });
+
 const hook = program
   .command("hook")
   .description("What Claude Code runs on its own.");

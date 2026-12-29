@@ -6,6 +6,7 @@
   "license": "Apache-2.0",
   "exports": {
     ".": "./src/index.ts",
+    "./agentConnection": "./src/agentConnection.ts",
     "./backup": "./src/backup.ts",
     "./check": "./src/trace/check.ts",
     "./git": "./src/trace/git.ts",

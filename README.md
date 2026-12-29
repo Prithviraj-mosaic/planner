@@ -63,20 +63,24 @@ PLANNER_TOKEN=<the token>
 ```
 
 That token works for every repository you connect. A `.env` file in a repository
-comes first, if you want another token there. Make sure Git ignores it. This
-needs the `planner` command to work in every folder. On Windows, save this as
-`planner.bat` in a folder that is in your `PATH`:
+comes first, if you want another token there. Make sure Git ignores it. Without
+a file, the environment variable `PLANNER_TOKEN` is used.
+
+Claude Code starts the `planner` command to connect. That command reads the token
+itself and never shows it to Claude Code. So `planner` has to work in every
+folder. On Windows, save this as `planner.bat` in a folder that is in your `PATH`:
 
 ```bat
 @echo off
 node "C:\path\to\the\planner\packages\cli\src\bin.ts" %*
 ```
 
-Without that command, use an environment variable, as the start page shows:
+On macOS and Linux, save this as `planner` in a folder that is in your `PATH`, and
+make it executable with `chmod +x`:
 
 ```sh
-setx PLANNER_TOKEN "<the token>"      # Windows
-export PLANNER_TOKEN="<the token>"    # macOS and Linux, in your shell profile
+#!/bin/sh
+exec node "/path/to/the/planner/packages/cli/src/bin.ts" "$@"
 ```
 
 To make it in a terminal instead, run `pnpm planner token create "Claude Code"`.
@@ -97,12 +101,14 @@ settings:
 | `.claude/skills/visual-plan/` | Teaches Claude Code how to plan | Yes |
 | `.claude/settings.local.json` | Holds the hook that blocks edits without a plan | No, it has paths of this computer |
 
-Run `init` again if you move the repository.
+Run `init` again if you move the repository. If you connected it before Claude
+Code used the `planner` command, run `init` again too. It replaces the older
+connection, unless you changed it yourself.
 
 ### 3. Ask for a feature
 
-Open a **new** terminal in your repository, so it knows the token. Start Claude
-Code on a new branch and ask as you normally would:
+Start Claude Code in your repository, on a new branch, and ask as you normally
+would:
 
 > Add email notifications when an order ships.
 
@@ -199,7 +205,8 @@ itself. The job uses Node 26 from this step on.
 
 | Problem | What to do |
 | --- | --- |
-| Claude Code has no `planner` tools | Check that `pnpm start` is running and `PLANNER_TOKEN` is in `.env`, then connect again with `/mcp`. After changing an environment variable, restart Claude Code from a new terminal |
+| Claude Code has no `planner` tools | Check that `planner --help` works in a new terminal, then connect again with `/mcp` |
+| A `planner` tool says that the planner is not running | Run `pnpm start` and ask again. You do not need to connect again |
 | Every edit asks for permission, because the planner is not running | Run `pnpm start` |
 | Edits are refused | Approve the newest version of the plan |
 | The canvas does not show a new version | Reload the page |
