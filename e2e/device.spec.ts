@@ -3,8 +3,9 @@ import { once } from "node:events";
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { devices, expect, test } from "@playwright/test";
+import { open, openMenu } from "./helpers.ts";
 
-test("auth.DEVICE.1: a phone is added and removed on the start page", async ({
+test("auth.DEVICE.1, editor.OPEN.6: a phone is added and removed on the start page", async ({
   browser,
 }, info) => {
   test.slow(); // It starts a second planner, with a new database.
@@ -35,6 +36,21 @@ test("auth.DEVICE.1: a phone is added and removed on the start page", async ({
     const tablet = await (await browser.newContext(signedOut)).newPage();
     await tablet.goto(address ?? "");
     await expect(tablet.getByRole("region", { name: "Phones" })).toBeVisible();
+
+    // editor.OPEN.6: the code is not on this device, so it says so.
+    await open(tablet, new URL(address ?? "").origin);
+    await tablet
+      .getByRole("navigation", { name: "Outline" })
+      .getByRole("button", { name: "notifications.ACCESS.1" })
+      .dblclick();
+    await expect(tablet.getByRole("alert")).toHaveText(
+      "Code opens only on the computer that runs planner.",
+    );
+    await openMenu(tablet);
+    await expect(tablet.getByRole("combobox", { name: "Theme" })).toBeVisible();
+    await expect(
+      tablet.getByRole("combobox", { name: "Code editor" }),
+    ).toHaveCount(0);
     await tablet.context().close();
     await list.getByRole("button", { name: "Add a phone" }).click();
     await expect(list.locator("pre")).toHaveText(address ?? "");

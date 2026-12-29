@@ -48,6 +48,8 @@ export type PlanCanvasProps = {
   changes?: ItemChange[];
   /** What the code has for each step, when that is known. */
   traces?: Record<string, StepTrace> | undefined;
+  /** Opens the code of a step, after a double-click on it. */
+  onOpenCode?: (stepId: string) => void;
 };
 
 const NO_CHANGES: ItemChange[] = [];
@@ -75,6 +77,7 @@ export function PlanCanvas({
   canConnect,
   changes = NO_CHANGES,
   traces,
+  onOpenCode,
 }: PlanCanvasProps) {
   // A finger that moves the canvas would often move a node instead.
   const editable = !useNarrow() && changes === NO_CHANGES;
@@ -157,6 +160,7 @@ export function PlanCanvas({
             onToggle,
             selectedStep,
             onSelectStep,
+            onOpenCode,
           },
           selected: isTarget(selected, "node", node.id),
           ...(measured && { measured }),
@@ -173,6 +177,7 @@ export function PlanCanvas({
       selected,
       selectedStep,
       onSelectStep,
+      onOpenCode,
       changeOf,
       traces,
     ],

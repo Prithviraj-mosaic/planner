@@ -1,5 +1,6 @@
 import {
   type GlossaryTerm,
+  type PlanTrace,
   type PlanView,
   type RevisionSummary,
   requestedChanges,
@@ -43,6 +44,14 @@ import { ShortcutList } from "./shortcuts/ShortcutList.tsx";
 import { useShortcuts } from "./shortcuts/shortcuts.ts";
 import type { Target } from "./target.ts";
 import { ThemePicker } from "./theme/ThemePicker.tsx";
+import {
+  codeToOpen,
+  editorLink,
+  isHere,
+  NOT_HERE,
+  useCodeEditor,
+} from "./trace/codeEditor.ts";
+import { EditorPicker } from "./trace/EditorPicker.tsx";
 import { approvalWarning } from "./trace/warning.ts";
 import { Alert, Button, Link } from "./ui.tsx";
 
@@ -127,8 +136,12 @@ export function Editor({ view, onReload }: EditorProps) {
   const [selected, setSelected] = useState<Target | null>(null);
   const [focus, setFocus] = useState<Target | null>(null);
   const flow = useReactFlow();
+  const codeEditor = useCodeEditor();
+  /** Why the code of a step did not open. */
+  const [notOpened, setNotOpened] = useState<string | null>(null);
 
   function goTo(target: Target) {
+    setNotOpened(null);
     setSelected(target);
     setFocus({ ...target });
   }
@@ -267,6 +280,7 @@ export function Editor({ view, onReload }: EditorProps) {
   // canvas.PHONE.1
   /** On a phone the panels cover the canvas, so one opens only when needed. */
   function select(target: Target | null) {
+    setNotOpened(null);
     setSelected(target);
     if (!narrow) return;
     setTab("details");
@@ -289,6 +303,37 @@ export function Editor({ view, onReload }: EditorProps) {
     setOpenedTerm({ id });
   }
 
+  // editor.OPEN.1, editor.OPEN.4, editor.OPEN.5, editor.OPEN.6
+  /** Opens the code of a step in the person's editor, or says why not. */
+  async function openCode(stepId: string) {
+    if (!isHere()) {
+      setNotOpened(NOT_HERE);
+      return;
+    }
+    let known: PlanTrace;
+    try {
+      // Reading a large repository takes a moment after the page opens.
+      known =
+        trace ??
+        (await queries.ensureQueryData({
+          queryKey: ["trace", planId],
+          queryFn: () => api.trace(planId),
+        }));
+    } catch (error) {
+      setNotOpened(messageOf(error));
+      return;
+    }
+    const found = codeToOpen(stepId, known);
+    if ("reason" in found) {
+      setNotOpened(found.reason);
+      return;
+    }
+    setNotOpened(null);
+    if (found.others > 0) openTab("details");
+    // The system starts the editor, and this page stays open.
+    window.location.href = editorLink(codeEditor, found.folder, found.place);
+  }
+
   const exportPlan = () => download({ plan, comments: threads });
   const onGraph = mode === "graph";
   const canDraw = onGraph && !narrow;
@@ -304,6 +349,8 @@ export function Editor({ view, onReload }: EditorProps) {
     redo: onGraph && redo,
     details: onGraph && (() => openTab("details")),
     glossary: onGraph && (() => openTab("glossary")),
+    openCode:
+      onGraph && selected?.kind === "step" && (() => openCode(selected.id)),
     text: () => setMode(mode === "text" ? "graph" : "text"),
     compare:
       (mode === "compare" || canCompare) &&
@@ -373,6 +420,11 @@ export function Editor({ view, onReload }: EditorProps) {
               <MenuItem onClick={discard}>Discard edits</MenuItem>
             )}
           </MenuGroup>
+          {isHere() && (
+            <MenuGroup label="Code editor">
+              <EditorPicker />
+            </MenuGroup>
+          )}
           <MenuGroup label="Theme">
             <ThemePicker />
           </MenuGroup>
@@ -433,6 +485,14 @@ export function Editor({ view, onReload }: EditorProps) {
         <Alert message={problem}>
           <Button onClick={() => setProblem(null)}>Dismiss</Button>
         </Alert>
+      )}
+      {notOpened && (
+        <div className="flex items-center gap-3 border-b border-line bg-surface px-4 py-2 text-sm">
+          <p role="alert" className="mr-auto">
+            {notOpened}
+          </p>
+          <Button onClick={() => setNotOpened(null)}>Dismiss</Button>
+        </div>
       )}
       {canApprove && requesting && (
         <section
@@ -495,7 +555,12 @@ export function Editor({ view, onReload }: EditorProps) {
               open={outlineOpen}
               onChange={setOutlineOpen}
             >
-              <Outline plan={plan} selected={selected} onSelect={fromOutline} />
+              <Outline
+                plan={plan}
+                selected={selected}
+                onSelect={fromOutline}
+                onOpenCode={openCode}
+              />
             </SidePanel>
             <div className="@container relative min-w-0 flex-1">
               <main className="h-full">
@@ -505,6 +570,7 @@ export function Editor({ view, onReload }: EditorProps) {
                   selected={selected}
                   onSelect={select}
                   traces={trace?.steps}
+                  onOpenCode={openCode}
                   focus={focus}
                   onMove={(id, to) => edit((now) => moveNode(now, id, to))}
                   canConnect={(from, to) => canConnect(plan, from, to)}

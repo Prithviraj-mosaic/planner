@@ -288,7 +288,7 @@ test("toolbar.KEYS.6, toolbar.KEYS.7: the keys are listed, and single keys can b
     "Submit (Shift+S)",
   );
   await page.keyboard.press("?");
-  await expect(list(page).getByRole("term")).toHaveCount(13);
+  await expect(list(page).getByRole("term")).toHaveCount(14);
   await expect(list(page)).toContainText("Shift+A");
   await list(page).getByRole("checkbox").uncheck();
   await list(page).getByRole("button", { name: "Close" }).click();

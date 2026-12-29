@@ -43,6 +43,12 @@ test("toolbar.KEYS.7: only undo and redo are left when the letters are off", () 
   expect(press("Ctrl+z", false)).toBe("undo");
 });
 
+test("editor.OPEN.3: O opens code, unless single keys are turned off", () => {
+  expect(press("o")).toBe("openCode");
+  expect(press("o", false)).toBeNull();
+  expect(press("Ctrl+o")).toBeNull();
+});
+
 test("toolbar.KEYS.6: no two shortcuts share a key", () => {
   const keys = SHORTCUT_IDS.flatMap((id) => [...SHORTCUTS[id].keys]);
   expect(new Set(keys).size).toBe(keys.length);

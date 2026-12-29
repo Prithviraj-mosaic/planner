@@ -1,14 +1,7 @@
 import type { PlanTrace, StepTrace } from "@planner/schema";
 import { Button } from "../ui.tsx";
+import { editorLink, inOrder, isHere, useCodeEditor } from "./codeEditor.ts";
 import { StateLabel } from "./StateLabel.tsx";
-
-/** Opens a file in VS Code, which is on the same computer as the server. */
-function editorLink(folder: string, path: string, line: number): string {
-  const file = `${folder}/${path}`.replaceAll("\\", "/").replace(/^\//, "");
-  const parts = file.split("/").map(encodeURIComponent).join("/");
-  // The colon after a Windows drive has to stay as it is.
-  return `vscode://file/${parts.replace(/^([a-z])%3A/i, "$1:")}:${line}`;
-}
 
 const HELP: Record<StepTrace["state"], string> = {
   planned: "No code names this step yet.",
@@ -29,18 +22,23 @@ export function CodeTrace({
   trace: StepTrace;
   onAccept: () => void;
 }) {
+  const editor = useCodeEditor();
+  const here = isHere();
   return (
     <section aria-label="Code" className="space-y-3 text-sm">
       <h3 className="flex items-center gap-2 font-semibold">
         Code <StateLabel state={trace.state} />
       </h3>
       <p className="text-muted">{HELP[trace.state]}</p>
-      {trace.places.map(({ path, line, code }) => (
+      {inOrder(trace.places).map(({ path, line, code }) => (
         <div key={`${path}:${line}`}>
+          {/* editor.CHOICE.3, editor.OPEN.6: without href it is only text. */}
           <a
-            className="font-mono text-xs break-all underline"
-            href={editorLink(folder, path, line)}
-            title="Open in VS Code"
+            className={`font-mono text-xs break-all ${here ? "underline" : ""}`}
+            {...(here && {
+              href: editorLink(editor, folder, { path, line }),
+              title: `Open in ${editor.label}`,
+            })}
           >
             {path}:{line}
           </a>

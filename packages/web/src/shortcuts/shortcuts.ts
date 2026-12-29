@@ -20,6 +20,8 @@ export const SHORTCUTS = {
   redo: { group: "Canvas", label: "Redo", keys: ["Mod+Y", "Mod+Shift+Z"] },
   details: { group: "View", label: "Details", keys: ["D"] },
   glossary: { group: "View", label: "Glossary", keys: ["G"] },
+  // editor.OPEN.3
+  openCode: { group: "View", label: "Open the step's code", keys: ["O"] },
   text: { group: "View", label: "Show text or graph", keys: ["V"] },
   compare: { group: "View", label: "Compare", keys: ["C"] },
   export: { group: "View", label: "Export", keys: ["E"] },
