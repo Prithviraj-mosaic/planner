@@ -1,4 +1,16 @@
 # Written by planner when a plan is approved.
 format: planner-glossary
 version: 1
-terms: []
+terms:
+  - term: Adapter
+    meaning: A small piece of code that translates between one coding tool and the shared edit check. Each tool has its own.
+    otherNames:
+      - Adapters
+  - term: Declared patch
+    meaning: A change the agent has reported as too small to need a plan, with a reason. It allows edits until the next commit.
+    otherNames:
+      - Small patch
+  - term: Hook
+    meaning: A command that another program, such as Claude Code, Codex or Git, runs on its own at a fixed moment. Ours runs before an edit or a commit and can refuse it.
+    otherNames:
+      - Hooks

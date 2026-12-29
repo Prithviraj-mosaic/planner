@@ -1,0 +1,411 @@
+# Written by planner and signed. Changing it breaks the signature.
+format: planner-plan
+version: 1
+revision: 2
+contentHash: 00ae223e0a9cccb0a944397edba6bb169e371aaeb3207b0ac81928225959cfa6
+approvals:
+  - approver: 9b947bc0-5c33-4cc7-b021-6f225b848e7e
+    approvedAt: 2026-12-29T05:05:54.177Z
+    signature: ySAmbCmLnln/nFQQzE2SP9pGI/kDt3Qe5/u7fU1mibBDOM/enjzX5wByaaAQCCTdcY2VPBfeKxYWI2ff6bTTBQ==
+    key: 5e4cea3169ee81a9
+plan:
+  schemaVersion: 1
+  project: 0d1bec48-ed19-4570-b978-cf24793b334d
+  feature: agent
+  title: "Other coding agents: Codex, OpenCode and the rest"
+  summary: "Someone who uses Codex or OpenCode gets the same flow as with Claude Code: the agent sends a plan, a person approves it, and edits without an approved plan are refused. Every tool connects through one planner command that loads the token from .env itself and never prints it. A person who works from elsewhere and cannot open the planner page can read a plan in the chat and approve it in a form that their coding tool shows."
+  nodes:
+    - id: edit-check
+      type: other
+      title: Shared edit check
+      description: Decides whether an edit may be made, for every tool. It finds the repository and branch of each file, asks the planner server, and answers allowed, refused or not known. It knows nothing about any one tool.
+      group: Command line
+    - id: claude-adapter
+      type: other
+      title: Claude Code adapter
+      description: Turns what Claude Code sends before an edit into a question for the shared check, and the answer into the form Claude Code reads. This is today's hook, with the decision moved out.
+      group: Claude Code
+    - id: codex-adapter
+      type: other
+      title: Codex adapter
+      description: A hook that Codex runs before it applies a patch. It reads the file paths from the patch, asks the shared check, and refuses with JSON on standard output.
+      group: Codex
+    - id: opencode-plugin
+      type: other
+      title: OpenCode plugin
+      description: A small file in .opencode/plugins that OpenCode loads. Before the edit, write and patch tools run, it starts the planner command, which asks the shared check, and blocks the tool when the answer is not allowed.
+      group: OpenCode
+    - id: token-bridge
+      type: other
+      title: Planner connection
+      description: One command that Claude Code, Codex and OpenCode each start on this computer. It loads the token from .env into its own memory, signs in to the planner server and passes messages both ways. The token is never printed or handed to the coding tool.
+      group: Command line
+    - id: chat-approval
+      type: other
+      title: Approval form in the chat
+      description: Part of the planner connection. It asks the coding tool to show the person a form with the choices to approve or to request changes. The tool sends the answer straight back to the connection, so the agent does not fill it in.
+      group: Command line
+    - id: skill
+      type: other
+      title: Shared skill
+      description: The instructions that teach an agent when to plan, how to draft, and when to stop for review. One text for every tool.
+      group: Command line
+    - id: setup
+      type: other
+      title: planner init
+      description: Connects a repository to the planner and sets up the chosen tools. It reads every file before it writes any, and keeps settings that are already there.
+      group: Command line
+    - id: commit-check
+      type: other
+      title: Commit check
+      description: An optional Git pre-commit hook. It refuses a commit without an approved plan or a declared patch, whatever tool wrote the code.
+      group: Git
+    - id: doctor
+      type: other
+      title: planner doctor
+      description: Looks at the setup of every tool and says what is in place, what is missing and how to fix it. It changes nothing.
+      group: Command line
+    - id: server
+      type: api
+      title: Planner server
+      description: Holds plans, approvals and patches, and answers whether a branch may be edited. It also writes the text of a plan for the chat, and accepts an approval from the form when the project allows it.
+      group: Server
+    - id: planner-page
+      type: ui
+      title: Planner page
+      description: Where a person reviews plans in the browser. It gets a setting for each project that allows approving in the chat, and shows which approvals were made that way.
+      group: Browser
+  links:
+    - id: l1
+      from: claude-adapter
+      to: edit-check
+      label: asks about one file
+    - id: l2
+      from: codex-adapter
+      to: edit-check
+      label: asks about every file in the patch
+    - id: l3
+      from: opencode-plugin
+      to: edit-check
+      label: asks about every file, through the planner command
+    - id: l4
+      from: commit-check
+      to: edit-check
+      label: asks about the repository
+    - id: l5
+      from: edit-check
+      to: server
+      label: asks whether the branch may be edited
+    - id: l6
+      from: token-bridge
+      to: server
+      label: signs in with the token from .env and passes messages on
+    - id: l7
+      from: setup
+      to: skill
+      label: installs it where each tool looks
+    - id: l8
+      from: setup
+      to: codex-adapter
+      label: adds the hook to .codex/hooks.json
+    - id: l9
+      from: setup
+      to: opencode-plugin
+      label: adds the plugin file
+    - id: l10
+      from: setup
+      to: token-bridge
+      label: adds the connection to each tool's settings
+    - id: l11
+      from: setup
+      to: claude-adapter
+      label: adds the hook, as today
+    - id: l12
+      from: setup
+      to: commit-check
+      label: adds it when asked
+    - id: l13
+      from: doctor
+      to: setup
+      label: checks the files it writes
+    - id: l14
+      from: doctor
+      to: server
+      label: checks that it runs and accepts the token
+    - id: l15
+      from: token-bridge
+      to: chat-approval
+      label: opens the form when the person wants to approve in the chat
+    - id: l16
+      from: chat-approval
+      to: server
+      label: sends the person's answer for one exact revision
+    - id: l17
+      from: planner-page
+      to: server
+      label: turns approving in the chat on or off
+  steps:
+    - id: agent.HOOK.1
+      nodeId: claude-adapter
+      text: "Already built: Claude Code is refused an edit without an approved plan or a declared patch, and the person is asked when the planner is not running."
+      retired: false
+    - id: agent.INIT.1
+      nodeId: setup
+      text: "Already built: planner init connects a repository without overwriting existing settings, and a second run changes nothing."
+      retired: false
+    - id: agent.SKILL.1
+      nodeId: skill
+      text: "Already built: the skill covers finding earlier plans, drafting, sharing the link, stopping for review, and tagging code."
+      retired: false
+    - id: agent.SKILL.2
+      nodeId: skill
+      text: "Already built: the skill has the size rules for a small patch, a small change and a feature."
+      retired: false
+    - id: agent.SKILL.3
+      nodeId: skill
+      text: The skill says that changes to a plan can be asked for in the chat, and that an ordinary chat message never approves a plan.
+      retired: false
+    - id: agent.TOKEN.1
+      nodeId: token-bridge
+      text: "Already built: Claude Code signs in with PLANNER_TOKEN from a .env file, and the token is only sent to this computer."
+      retired: false
+    - id: agent.TOKEN.2
+      nodeId: token-bridge
+      text: The planner connection loads the token from .env itself. The token is not in its output, its error messages, its command line or any settings file.
+      retired: false
+    - id: agent.TOKEN.3
+      nodeId: token-bridge
+      text: When the planner is not running, the connection stays open and says how to start it. After the planner starts, the next request works without connecting again.
+      retired: false
+    - id: agent.TOKEN.4
+      nodeId: setup
+      text: planner init moves a Claude Code connection that it made earlier, which prints the sign-in header to Claude Code, to the new command. A connection that a person changed is kept, and the text to change by hand is printed.
+      retired: false
+    - id: agent.GUARD.1
+      nodeId: edit-check
+      text: One shared check answers allowed, refused or not known, and every adapter has a test for allowed, refused and planner not running.
+      retired: false
+    - id: agent.GUARD.2
+      nodeId: edit-check
+      text: An edit of several files is refused when any one of them may not be edited, including a file that is moved or deleted.
+      retired: false
+    - id: agent.GUARD.3
+      nodeId: server
+      text: No message about a refused edit names a file or command that only exists in Claude Code.
+      retired: false
+    - id: agent.SKILL.4
+      nodeId: skill
+      text: The skill has no text that only fits Claude Code, and a repository with both skill folders holds the same text in each.
+      retired: false
+    - id: agent.SKILL.5
+      nodeId: skill
+      text: The skill says to show the planner's text of the plan unchanged, and to open the approval form only when the person asks to approve in the chat.
+      retired: false
+    - id: agent.CHAT.1
+      nodeId: chat-approval
+      text: When the person asks to approve in the chat, their coding tool shows a form with Approve and Request changes. Only an answer in that form counts, and nothing is chosen beforehand.
+      retired: false
+    - id: agent.CHAT.2
+      nodeId: planner-page
+      text: Approving in the chat is off until a person turns it on for a project in the planner page. An agent can neither turn it on nor approve with its token.
+      retired: false
+    - id: agent.CHAT.3
+      nodeId: chat-approval
+      text: The planner writes the form, not the agent. It names the plan and revision, lists every step that is new, changed or removed since the last approval, and warns when approving puts the plan in a public repository.
+      retired: false
+    - id: agent.CHAT.4
+      nodeId: server
+      text: An answer counts for the one revision that the form showed. It is refused when there is a newer revision, unsubmitted edits or an open request for changes.
+      retired: false
+    - id: agent.CHAT.5
+      nodeId: server
+      text: The agent can get the whole plan as readable text, with its parts, steps and decisions, so that a person can review it without the planner page.
+      retired: false
+    - id: agent.CHAT.6
+      nodeId: chat-approval
+      text: Request changes in the form needs a reason, and has the same effect as the button in the planner page.
+      retired: false
+    - id: agent.CHAT.7
+      nodeId: chat-approval
+      text: Nothing is approved when the form is closed, gets no answer or cannot be shown, as in a session without a person. The agent is told which of these happened.
+      retired: false
+    - id: agent.CHAT.8
+      nodeId: server
+      text: An approval from the chat is signed and saved like any other. The history and the planner page show that it was made in the chat, and in which tool.
+      retired: false
+    - id: agent.TOOLS.1
+      nodeId: setup
+      text: planner init --for claude,codex,opencode sets up only the chosen tools, and without --for it sets up Claude Code, as today.
+      retired: false
+    - id: agent.TOOLS.2
+      nodeId: setup
+      text: Existing JSON and TOML settings, including comments, are kept. When a file cannot be changed safely, nothing is written and the text to add by hand is printed.
+      retired: false
+    - id: agent.CODEX.1
+      nodeId: codex-adapter
+      text: Codex is refused an apply_patch edit without an approved plan, with a reason that says what to do next.
+      retired: false
+    - id: agent.CODEX.2
+      nodeId: codex-adapter
+      text: Codex is refused the edit when the planner is not running, when the patch cannot be read, and when the planner command cannot be found.
+      retired: false
+    - id: agent.CODEX.3
+      nodeId: setup
+      text: After setting up Codex, planner init says how to trust the project and then the hook, and that the hook does nothing until then.
+      retired: false
+    - id: agent.CODEX.4
+      nodeId: token-bridge
+      text: Codex reaches the planner tools through the planner connection, with a token that is only in .env.
+      retired: false
+    - id: agent.OPENCODE.1
+      nodeId: opencode-plugin
+      text: OpenCode is refused the edit, write and patch tools without an approved plan, with a reason that says what to do next.
+      retired: false
+    - id: agent.OPENCODE.2
+      nodeId: opencode-plugin
+      text: OpenCode is refused the edit when the planner is not running or the planner command fails.
+      retired: false
+    - id: agent.OPENCODE.3
+      nodeId: token-bridge
+      text: OpenCode reaches the planner tools through the planner connection, with a token that is only in .env.
+      retired: false
+    - id: agent.OTHER.1
+      nodeId: setup
+      text: planner init --for other adds a marked section to AGENTS.md and prints the connection settings to copy. A later run changes only that section.
+      retired: false
+    - id: agent.COMMIT.1
+      nodeId: commit-check
+      text: With the optional commit check, a commit without an approved plan or a declared patch is refused, with a reason that says how a person can commit anyway.
+      retired: false
+    - id: agent.COMMIT.2
+      nodeId: commit-check
+      text: The commit check is only installed when asked for. A pre-commit hook that is already there is kept, and the line to add to it is printed.
+      retired: false
+    - id: agent.DOCTOR.1
+      nodeId: doctor
+      text: planner doctor says for each tool whether the server, token, connection, skill and hook are in place, and how to fix each part that is missing.
+      retired: false
+    - id: agent.DOCTOR.2
+      nodeId: doctor
+      text: planner doctor says plainly what it cannot see, such as whether Codex trusts the hook, and never prints the token.
+      retired: false
+  decisions:
+    - id: token-from-env-file
+      choice: All three tools start the same planner command, which loads .env itself. No helper prints the sign-in header any more.
+      reason: A helper's output goes to the coding tool and not to the terminal, but the tool then holds the token and could write it to a log. With one command the token stays inside the planner's own programs. It also means one thing to build and test instead of three.
+      rejected:
+        - option: A helper command that prints the header, as Claude Code uses today
+          why: The token leaves the planner's programs, and OpenCode documents no such helper.
+        - option: Set PLANNER_TOKEN as an environment variable
+          why: Each person has to set it up and restart their terminal, and every program they start can read it.
+        - option: Write the token into the settings of each tool
+          why: Those files are normally committed.
+    - id: chat-form
+      choice: Approving in the chat uses a form that the planner asks the coding tool to show (called elicitation in MCP), not a message such as "approved".
+      reason: The tool shows the form and returns the answer, so the agent does not write it. Claude Code and OpenCode document such forms, and Codex has a setting for them.
+      rejected:
+        - option: A tool that the agent calls after the person says yes
+          why: The agent could approve its own plan, by mistake or by misreading a message.
+        - option: A hook that looks for a typed phrase such as "approve agent 2"
+          why: In Claude Code that hook also runs for messages that no person typed, such as scheduled ones, and nothing documented tells them apart.
+        - option: Put the planner page on the internet
+          why: It has no user accounts until stage 5.
+    - id: chat-form-first-test
+      choice: Before this part is built, a small test server outside this repository shows a form in each tool, both at the computer and from a remote device. If a tool cannot show it remotely, this plan is revised.
+      reason: The Claude Code pages that were read do not say whether such a form reaches a phone through Remote Control. Codex documents remote use through the ChatGPT desktop app and says it cannot be set up from its command line. The test also shows whether a long list of steps is readable in the form.
+      rejected:
+        - option: Build it and test at the end
+          why: Remote use is the reason for this part, and it is the least proven.
+    - id: chat-limits
+      choice: Approving in the chat is off by default, and the setting explains its risk.
+      reason: The form stops an agent from approving by mistake. It does not stop a program that runs as you on this computer and pretends to be a coding tool. Such a program can already read your files and make itself a sign-in link, but the form is one more way in. Claude Code also lets a person set up a hook that answers forms automatically.
+      rejected:
+        - option: On for every project
+          why: People who always use the planner page would get a risk without a benefit.
+        - option: A secret code typed in the form
+          why: It would be typed into the coding tool and could end up in its history.
+    - id: same-computer
+      choice: The agent has to run on the computer that runs the planner. The person can be anywhere.
+      reason: The planner only answers agents on its own computer. A session that runs in the cloud cannot reach it, and that needs the central server of stage 5.
+      rejected:
+        - option: Open the planner to cloud sessions now
+          why: It needs HTTPS and user accounts, which stage 5 adds.
+    - id: opencode-first-test
+      choice: Before any OpenCode support is built, a small plugin is tried in a real OpenCode session outside this repository. It must block edit, write and patch, also from a subagent.
+      reason: "The OpenCode documentation shows how a plugin can look at a tool call before it runs, but does not say that an error there stops it, or that it runs for subagents. There is a second, documented way: a permission hook that can answer deny. The test tries both and the plugin uses the one that works. If neither works, this plan is revised."
+      rejected:
+        - option: Build it and test at the end
+          why: The whole OpenCode part depends on this one unproven behaviour.
+    - id: refuse-when-unknown
+      choice: When the planner is not running, Codex and OpenCode refuse the edit. Claude Code still asks the person.
+      reason: "Codex does not support asking from a hook: it reports an error and lets the edit through. OpenCode has ways to ask, but none is documented for this case."
+      rejected:
+        - option: Let the edit through with a warning
+          why: The check would be off whenever the planner is closed.
+    - id: codex-json
+      choice: Codex is refused with JSON on standard output, not with exit code 2.
+      reason: Both are documented, but a third party saw exit code 2 let the edit through on Windows.
+      rejected:
+        - option: Exit code 2
+          why: Not reliable on Windows.
+    - id: planner-command
+      choice: The Codex and OpenCode files call the planner command by name, so they hold no path of one computer and can be committed.
+      reason: Neither tool documents a settings file that stays on one computer. If the command is missing, the hook itself answers with a refusal.
+      rejected:
+        - option: Full paths, as in the Claude Code hook
+          why: They would be wrong on every other computer, and Codex asks for trust again whenever the hook changes.
+    - id: no-toml-package
+      choice: The planner section is added to the end of .codex/config.toml as text, without a new package. Files with comments are not rewritten.
+      reason: The stack has no TOML package, and rewriting a file would lose its comments.
+      rejected:
+        - option: Add a TOML package
+          why: A new dependency for one section.
+    - id: shell-limit
+      choice: Files written through shell commands are not checked in any tool. The README says so.
+      reason: It cannot be known reliably what a command will write. Codex calls its own hooks a guardrail and not a complete boundary. The commit check catches such changes later.
+      rejected:
+        - option: Refuse shell commands without a plan
+          why: The agent could not read code or run tests before it drafts.
+    - id: earlier-steps
+      choice: The six agent steps that are already built are part of this plan. The text of agent.SKILL.3 changes, because approving is no longer possible only in the planner page.
+      reason: This plan uses the IDs from the build plan, which start with agent. The check reports every ID that a plan does not list, so leaving them out would make it fail.
+      rejected:
+        - option: Another feature name
+          why: The IDs in the build plan would have to change, which its rules forbid.
+    - id: trial-by-hand
+      choice: agent.TRIAL.1 stays in the build plan and is not a step here.
+      reason: It is a trial by a person with real accounts, followed by a table in the README of what was seen. No code can carry its ID, so the check would always call it missing.
+      rejected:
+        - option: Add it as a step
+          why: The check could never pass.
+  layout:
+    edit-check:
+      x: 1565
+      y: 943
+    claude-adapter:
+      x: 2044
+      y: 267
+    codex-adapter:
+      x: 1648
+      y: 352
+    opencode-plugin:
+      x: 1268
+      y: 352
+    token-bridge:
+      x: 352
+      y: 745
+    skill:
+      x: 1000
+      y: 548
+    setup:
+      x: 958
+      y: -501
+    commit-check:
+      x: 147
+      y: 459
+    doctor:
+      x: 548
+      y: -1010
+    server:
+      x: 885
+      y: 1396
