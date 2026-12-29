@@ -2,6 +2,7 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import {
   asProposal,
   PRODUCT_NAME,
+  planText,
   requestedChanges,
   termSchema,
 } from "@planner/schema";
@@ -25,7 +26,9 @@ type Options = {
 /** Runs a tool. A problem becomes an answer that says what to do about it. */
 async function answer(work: () => Promise<unknown>) {
   try {
-    const text = JSON.stringify(await work(), null, 1);
+    const result = await work();
+    const text =
+      typeof result === "string" ? result : JSON.stringify(result, null, 1);
     return { content: [{ type: "text" as const, text }] };
   } catch (error) {
     let text = "Something went wrong on the server. Nothing was changed.";
@@ -117,6 +120,19 @@ function serverFor(actor: Actor, { db, linkTo }: Options) {
         ),
       };
     }),
+  );
+
+  // agent.CHAT.5
+  server.registerTool(
+    "read_plan_text",
+    agentTools.read_plan_text,
+    ({ planId }) =>
+      answer(async () => {
+        const { plan, revision, approved } = await readPlan(db, planId);
+        const state = approved ? "approved" : "not approved";
+        const which = revision ? `Revision ${revision}` : "Not submitted yet";
+        return `${which}, ${state}.\n\n${planText(plan)}`;
+      }),
   );
 
   server.registerTool(

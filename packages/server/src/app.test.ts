@@ -17,6 +17,7 @@ import example from "../../../examples/notifications.json" with {
 };
 import { createApp } from "./app.ts";
 import type { Actor } from "./audit.ts";
+import { allowChat } from "./chat.ts";
 import { type Database, openDatabase } from "./database.ts";
 import { suggestTerm } from "./glossary.ts";
 import { approveRevision } from "./plans.ts";
@@ -624,6 +625,17 @@ const writes: Record<
     path: ({ project }) => `/api/projects/${project}`,
     body: () => ({ name: "Renamed" }),
   },
+  "PUT /api/projects/:id/chat": {
+    action: "project.chat",
+    path: ({ project }) => `/api/projects/${project}/chat`,
+    body: () => ({ allowed: true }),
+  },
+  "POST /api/local/revisions/:id/answer": {
+    action: "revision.approve",
+    path: ({ revision }) => `/api/local/revisions/${revision}/answer`,
+    body: () => ({ answer: "approve", tool: "Claude Code" }),
+    headers: local,
+  },
   "POST /api/projects/:id/plans": {
     action: "plan.create",
     path: ({ project }) => `/api/projects/${project}/plans`,
@@ -802,6 +814,7 @@ describe("server.STORE.3: every write route records one event", () => {
       await approveRevision(db, me, signer, revision);
       await withRepository(at);
     }
+    if (route.endsWith("/answer")) await allowChat(db, me, at.project, true);
     const trace = await tracePlan(db, at.plan);
     const token = (await newToken()).id;
     const suggested = await suggestTerm(

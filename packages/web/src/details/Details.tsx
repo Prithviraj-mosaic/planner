@@ -1,4 +1,5 @@
 import {
+  NODE_LABELS,
   NODE_TYPES,
   type NodeType,
   type Plan,
@@ -6,7 +7,6 @@ import {
   type RevisionSummary,
   type Thread,
 } from "@planner/schema";
-import { NODE_KINDS } from "../canvas/nodeKinds.tsx";
 import {
   type CommentActions,
   Comments,
@@ -98,7 +98,7 @@ function Content({
           value={node.type}
           options={NODE_TYPES.map((type) => ({
             value: type,
-            label: NODE_KINDS[type].label,
+            label: NODE_LABELS[type],
           }))}
           onChange={(type) =>
             onEdit((p) => updateNode(p, node.id, { type: type as NodeType }))

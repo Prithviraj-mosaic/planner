@@ -1,7 +1,7 @@
 ---
 name: visual-plan
 description: Plan a change as a graph that a person approves before any code is written. Use it first whenever you are asked to build, add, change, fix or remove something in this repository, and whenever an edit is denied because there is no approved plan. It decides whether the change needs a plan at all.
-allowed-tools: mcp__planner__search_plans mcp__planner__start_plan mcp__planner__propose_revision mcp__planner__get_plan mcp__planner__list_comments mcp__planner__reply_comment mcp__planner__get_glossary mcp__planner__suggest_term Bash(git branch --show-current) Bash(git rev-parse HEAD)
+allowed-tools: mcp__planner__search_plans mcp__planner__start_plan mcp__planner__propose_revision mcp__planner__get_plan mcp__planner__list_comments mcp__planner__reply_comment mcp__planner__get_glossary mcp__planner__suggest_term mcp__planner__read_plan_text mcp__planner__approve_in_chat Bash(git branch --show-current) Bash(git rev-parse HEAD)
 ---
 
 # Visual plan
@@ -74,7 +74,16 @@ do not wait or check again on your own.
 
 The person can ask for changes in the chat, in comments on the plan, or both. A
 request in the chat is enough to send a new revision. Do not ask them to repeat
-it in the planner. Only approving has to happen there.
+it in the planner.
+
+An ordinary chat message never approves a plan. The person approves it in the
+planner, or in the form of `approve_in_chat`:
+
+- When they want to review the plan in the chat, call `read_plan_text` and show
+  its text unchanged. Do not shorten it or put it in your own words.
+- Call `approve_in_chat` only when they ask to approve in the chat. Never offer an
+  answer for the form, and never ask in another way whether the plan is approved.
+- When it says that nothing was approved, tell them why, and wait.
 
 1. Call `get_plan`, and `list_comments` if any are open. When
    `changesRequested` has text, the person wants a new revision.
@@ -83,7 +92,7 @@ it in the planner. Only approving has to happen there.
    what you changed, or why you did not. Share the link and stop again.
 3. If it is approved, start to build. Only the person can approve. A message
    that says "looks good" is not enough while `approved` is false, so ask them
-   to press Approve.
+   to press Approve, or to say that they want to approve in the chat.
 
 ## 6. Build
 

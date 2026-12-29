@@ -14,6 +14,7 @@ export type Running = {
   canvas: string;
   /** Where other devices on the network can open it, if they can. */
   network?: string;
+  /** Proves that a program can read this user's files. */
   secret: string;
 };
 

@@ -1,0 +1,83 @@
+# Written by planner and signed. Changing it breaks the signature.
+format: planner-accepted
+version: 1
+steps:
+  - id: editor.CHOICE.1
+    text: A person can choose VS Code, VS Code Insiders or another editor. VS Code is used until they choose, and the choice stays after a reload.
+    fingerprints:
+      - 4b876c1acb6e0626b0a8ac437a765f59
+      - 6007cd94b25d83b32edc98554e23818c
+    approver: 9b947bc0-5c33-4cc7-b021-6f225b848e7e
+    acceptedAt: 2026-12-29T08:22:52.479Z
+    key: 5e4cea3169ee81a9
+    signature: sXVs08JXiLglv0Wyrf6leLzDSiOtzLDyIwHQO0MpbL7WgjdVT4K+TaueJ6ffNcKzj64diiHb2PTZ3pJpt+LLAQ==
+  - id: editor.CHOICE.2
+    text: For another editor, the person enters its link with {path} and {line} in it. A link without both, or one that opens a website or runs a script, is refused with the reason.
+    fingerprints:
+      - 6007cd94b25d83b32edc98554e23818c
+      - 7e21ba6884037b4ce6671f6dbc71a76e
+    approver: 9b947bc0-5c33-4cc7-b021-6f225b848e7e
+    acceptedAt: 2026-12-29T08:22:56.669Z
+    key: 5e4cea3169ee81a9
+    signature: eov6xa6OfDRZvX7vFh6rTY3mJTNbDN5hHMZa0yt0HvrEUYevHfRENk7q1TqrWadolDzWhO+AbjyNtY9vmcLmAg==
+  - id: editor.CHOICE.3
+    text: The file names in the Details panel open in the chosen editor and say its name when pointed at.
+    fingerprints:
+      - 91c54cbca63f93185a11bcdb09fb76f8
+    approver: 9b947bc0-5c33-4cc7-b021-6f225b848e7e
+    acceptedAt: 2026-12-29T09:24:17.430Z
+    key: 5e4cea3169ee81a9
+    signature: mfsYky7VI9BmNd/jzgxepdkLEIhLfmvdJKWiyS4fU+DMafuB2VY4EbM4b5s21gCZRKvDbGr9755I5Tb0HE7fBg==
+  - id: editor.OPEN.1
+    text: A double-click on a step, on the canvas or in the outline, opens the file that names it at that line.
+    fingerprints:
+      - 705c6043e12bb116565ec4bf14b6a691
+      - 74ad6e0fd8c8012cb304eba2b6fe5766
+    approver: 9b947bc0-5c33-4cc7-b021-6f225b848e7e
+    acceptedAt: 2026-12-29T08:23:01.291Z
+    key: 5e4cea3169ee81a9
+    signature: Y4iNgY13QbWWUpGu6WSIdy6/G1UKGWdMv5KhfJFIHWVXvL1+MyEUq71Pcf9gixNvIuz+N7Rhl009U7LjKDvTAA==
+  - id: editor.OPEN.2
+    text: One click on a step only selects it, as before, and a double-click does not zoom or move the canvas.
+    fingerprints:
+      - 705c6043e12bb116565ec4bf14b6a691
+    approver: 9b947bc0-5c33-4cc7-b021-6f225b848e7e
+    acceptedAt: 2026-12-29T08:23:03.622Z
+    key: 5e4cea3169ee81a9
+    signature: v6pQOuTbiFiOeU9MNcgIhAZ+h+q/lf6ZW/aeq4YsSow1K97Z+0m2cSGzqbfDyO/4BbPY7L4SZ2p7WGJUPjJ1Aw==
+  - id: editor.OPEN.3
+    text: The O key opens the code of the selected step. It is in the list of shortcuts and is turned off together with the other single keys.
+    fingerprints:
+      - 61ff6a148aff353000148837d663e3f1
+    approver: 9b947bc0-5c33-4cc7-b021-6f225b848e7e
+    acceptedAt: 2026-12-29T08:22:23.160Z
+    key: 5e4cea3169ee81a9
+    signature: G7iD3C+cw3eBfWE9y2KYmyXDGjhfUdDu0BwNWvYis1KLbbIPCZaonHKuGnT7er8XvMOEZPWSG5oou4sEWxF9Bg==
+  - id: editor.OPEN.4
+    text: When several places name the step, the first one in the Details panel opens, and the panel shows the others.
+    fingerprints:
+      - 74ad6e0fd8c8012cb304eba2b6fe5766
+      - 78ca79395978c990a1c3df9363659f2d
+    approver: 9b947bc0-5c33-4cc7-b021-6f225b848e7e
+    acceptedAt: 2026-12-29T08:23:09.617Z
+    key: 5e4cea3169ee81a9
+    signature: ICg+R5GQlSqoAaRLUBEJ8IBfl6vTz/ypa2PDZb6Aj53m131pbgh35z3xUYmvW8sVJS5x+g+dCljc3DN/lDZuDg==
+  - id: editor.OPEN.5
+    text: When no code names the step yet, a short message says so and nothing opens. The same happens when no repository is connected.
+    fingerprints:
+      - 3354ad2148c2653ed7b7b6b62df2aff4
+      - 74ad6e0fd8c8012cb304eba2b6fe5766
+    approver: 9b947bc0-5c33-4cc7-b021-6f225b848e7e
+    acceptedAt: 2026-12-29T09:23:51.507Z
+    key: 5e4cea3169ee81a9
+    signature: LiZLiXHlyBAAPalNpXWbhAl+EHFINrsVReMxher07taGJB8H/sAYhB+at99NA1XcEafpJnrbuw1dSJImxZiLBw==
+  - id: editor.OPEN.6
+    text: On a phone or another device, nothing opens and a message says that code opens only on the computer that runs the planner.
+    fingerprints:
+      - 1d8fb7ff599a73dbca48657eb598155c
+      - 74ad6e0fd8c8012cb304eba2b6fe5766
+      - 91c54cbca63f93185a11bcdb09fb76f8
+    approver: 9b947bc0-5c33-4cc7-b021-6f225b848e7e
+    acceptedAt: 2026-12-29T09:23:54.169Z
+    key: 5e4cea3169ee81a9
+    signature: BcC/wfXsRGoTIumYiuYS3Vti/Grrb9yUon5tHFoY7qKAg+9zgMDbUdB11ndCg0crzfZHrtLUGr4LfsTmvxvpBA==

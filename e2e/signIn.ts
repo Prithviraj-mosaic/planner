@@ -26,6 +26,13 @@ export async function newToken(baseURL: string): Promise<string> {
   return (await askLocally(baseURL, "/sign-in-link")).token;
 }
 
+/** Approves a revision, as "planner mcp" does after the form was answered. */
+export const approveInChat = (baseURL: string, revision: string) =>
+  askLocally(baseURL, `/revisions/${revision}/answer`, {
+    answer: "approve",
+    tool: "Claude Code",
+  });
+
 /** Tells the server where a repository is, as "planner init" does. */
 export const connectFolder = (
   baseURL: string,

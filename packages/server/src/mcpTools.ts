@@ -13,6 +13,15 @@ const branch = words.describe(
 const reads = { readOnlyHint: true };
 const adds = { readOnlyHint: false, destructiveHint: false };
 
+// agent.CHAT.1
+/** Only in "planner mcp", which shows the form. The server has no such tool. */
+export const chatTool = {
+  description:
+    "Show the person a form to approve the newest revision of a plan, or to ask for changes. Call this only when they ask to approve in the chat. You cannot answer the form, and a chat message is not an answer to it. If this fails or times out, nothing was approved.",
+  inputSchema: z.strictObject({ planId }),
+  annotations: adds,
+};
+
 // mcp.TOOLS.1
 /**
  * What an agent is told about each tool. This file does not load the server,
@@ -67,6 +76,13 @@ export const agentTools = {
   get_plan: {
     description:
       "Read the newest revision of a plan, whether it is approved or a person asked for changes, and the state of its steps.",
+    inputSchema: z.strictObject({ planId }),
+    annotations: reads,
+  },
+  // agent.CHAT.5
+  read_plan_text: {
+    description:
+      "Get the newest revision of a plan as text for a person, with its parts, steps and decisions. Use it when they want to review the plan in the chat, and show them the text unchanged.",
     inputSchema: z.strictObject({ planId }),
     annotations: reads,
   },

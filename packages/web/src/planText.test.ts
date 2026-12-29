@@ -1,8 +1,7 @@
-import { parsePlan } from "@planner/schema";
+import { parsePlan, planText } from "@planner/schema";
 import { expect, test } from "vitest";
 import example from "../../../examples/notifications.json";
 import { retireStep } from "./edit/edits.ts";
-import { planText } from "./planText.ts";
 
 test("canvas.TEXT.1: the text has every node, link, step and decision", () => {
   const parsed = parsePlan(example);

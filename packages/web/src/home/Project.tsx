@@ -147,6 +147,30 @@ export function Project({ project, attempt, onProblem }: ProjectProps) {
           ))}
         </ul>
       )}
+      {/* agent.CHAT.2 */}
+      <details className="text-sm">
+        <summary className="cursor-pointer text-muted">
+          Approving in the chat is {project.chatApproval ? "on" : "off"}
+        </summary>
+        <div className="mt-2 space-y-2 rounded-lg border border-line p-4">
+          <label className="flex items-center gap-2 font-medium">
+            <input
+              type="checkbox"
+              checked={project.chatApproval}
+              onChange={(event) =>
+                attempt(() => api.allowChat(project.id, event.target.checked))
+              }
+            />
+            Let me approve plans in a form in my coding tool
+          </label>
+          <p className="text-muted">
+            Useful when you cannot open this page, such as when you work from
+            your phone. The agent cannot fill in the form. But another program
+            that runs as you on this computer could pretend to be your coding
+            tool and approve a plan. Leave this off if you always approve here.
+          </p>
+        </div>
+      </details>
       {archived.length > 0 && (
         <details className="text-sm">
           <summary className="cursor-pointer text-muted">

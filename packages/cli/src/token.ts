@@ -52,7 +52,7 @@ export async function findPlanner(folder: string, own?: string) {
       `There is no ${TOKEN}. Ask the person to make a token with "${PRODUCT_NAME} token create" and to put it in a .env file, then try again. There is no need to connect again.`,
     );
   }
-  return { url: running.url, token };
+  return { url: running.url, token, secret: running.secret };
 }
 
 // agent.TOKEN.1

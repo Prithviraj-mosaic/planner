@@ -127,6 +127,7 @@ test("mcp.TOOLS.1: only a working agent token gets in, and no tool approves", as
     "get_plan",
     "list_comments",
     "propose_revision",
+    "read_plan_text",
     "reply_comment",
     "search_plans",
     "start_plan",

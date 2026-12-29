@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
-import { fromMenu, nodes, open, openMenu } from "./helpers.ts";
+import { fromMenu, newProject, nodes, open, openMenu } from "./helpers.ts";
+import { approveInChat } from "./signIn.ts";
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -36,6 +37,47 @@ test("approve.SIGN.1: a revision is approved after a warning, and new edits need
   await expect(page.getByText("Edited since revision 1")).toBeVisible();
   await button(page, "Submit").click();
   await expect(page.getByText("Revision 2, not approved")).toBeVisible();
+});
+
+test("agent.CHAT.2: approving in the chat is off until a person turns it on", async ({
+  page,
+}) => {
+  const name = `Chat ${crypto.randomUUID()}`;
+  await newProject(page, name);
+  await page.goto("/");
+  const project = page.getByRole("region", { name });
+  await project.getByText("Approving in the chat is off").click();
+  const allow = project.getByRole("checkbox");
+  await expect(allow).not.toBeChecked();
+  await expect(project).toContainText("could pretend to be your coding tool");
+  await allow.click();
+  await expect(project.getByText("Approving in the chat is on")).toBeVisible();
+  await page.reload();
+  await project.getByText("Approving in the chat is on").click();
+  await expect(allow).toBeChecked();
+  await allow.click();
+  await expect(project.getByText("Approving in the chat is off")).toBeVisible();
+});
+
+test("agent.CHAT.8: the page shows that a plan was approved in the chat, and where", async ({
+  page,
+  baseURL,
+}) => {
+  await open(page);
+  await button(page, "Submit").click();
+  await expect(page.getByText("Revision 1, not approved")).toBeVisible();
+  const path = `/api${new URL(page.url()).pathname}`;
+  const view = await (await page.request.get(path)).json();
+  const origin = { origin: baseURL ?? "" };
+  await page.request.put(`/api/projects/${view.project.id}/chat`, {
+    data: { allowed: true },
+    headers: origin,
+  });
+  await approveInChat(baseURL ?? "", view.revisions[0].id);
+  await page.reload();
+  await expect(
+    page.getByText("Revision 1, approved by You in the chat (Claude Code)"),
+  ).toBeVisible();
 });
 
 test("approve.DIFF.1: comparing marks what was added, removed and changed", async ({

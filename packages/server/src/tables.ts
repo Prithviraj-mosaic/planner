@@ -31,6 +31,8 @@ export const projects = pgTable("projects", {
   createdAt: createdAt(),
   // project.REMOVE.1
   deletedAt: timestamp({ withTimezone: true }),
+  // agent.CHAT.2
+  chatApproval: boolean().notNull().default(false),
 });
 
 // trace.EXPORT.1
@@ -161,6 +163,9 @@ export const approvals = pgTable(
       .notNull()
       .references(() => signingKeys.id),
     signature: text().notNull(),
+    // agent.CHAT.8
+    /** The coding tool whose form was answered. Empty for the planner page. */
+    chatTool: text(),
   },
   (table) => [unique().on(table.revisionId, table.approverId)],
 );
