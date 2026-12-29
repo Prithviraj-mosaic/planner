@@ -1,0 +1,139 @@
+# Written by planner and signed. Changing it breaks the signature.
+format: planner-plan
+version: 1
+revision: 1
+contentHash: 2da4dfbd383e9887ae5e22114fbf38d158d6312ba74041ed66534de15454185a
+approvals:
+  - approver: 9b947bc0-5c33-4cc7-b021-6f225b848e7e
+    approvedAt: 2026-12-29T06:41:01.900Z
+    signature: dDiWDSSxyA7+FHGa63izBF1La48AZnbz5NK8VOjX2te50HrtGMeiAWKl5wtOahjbTAcArkiYrgZtJqu+/IPuBQ==
+    key: 5e4cea3169ee81a9
+plan:
+  schemaVersion: 1
+  project: 0d1bec48-ed19-4570-b978-cf24793b334d
+  feature: editor
+  title: Open a step's code in your editor
+  summary: Today, getting from a step to its code takes two clicks and always opens VS Code. After this, a double-click on a step, or the O key, opens its code at the right line. A setting lets a person use another editor.
+  nodes:
+    - id: step
+      type: ui
+      title: Step in the plan
+      description: A step as it is shown in a box on the canvas and in the outline on the left. One click selects it, as today. A double-click also opens its code.
+      group: Plan page
+    - id: shortcut
+      type: ui
+      title: Keyboard shortcut
+      description: The O key, which does the same for the selected step. It is in the list of shortcuts that the ? key opens.
+      group: Plan page
+    - id: opener
+      type: other
+      title: Code opener
+      description: Picks the place in the code that names the step, and asks the browser to open it in the chosen editor. When it cannot do that, it says why.
+      group: Plan page
+    - id: details
+      type: ui
+      title: Details panel
+      description: Lists every place in the code that names the step. Each file name opens that place, now in the chosen editor.
+      group: Plan page
+    - id: setting
+      type: ui
+      title: Editor setting
+      description: Lets a person choose their code editor in the menu of the plan page. The choice is kept in this browser.
+      group: Plan page
+    - id: code-editor
+      type: external
+      title: Code editor
+      description: The program on this computer that opens the file, such as VS Code. The operating system starts it when a link with its name is opened.
+      group: This computer
+  links:
+    - id: l1
+      from: step
+      to: opener
+      label: asks to open the code, on a double-click
+    - id: l2
+      from: shortcut
+      to: opener
+      label: asks to open the code of the selected step
+    - id: l3
+      from: setting
+      to: opener
+      label: says which editor to use
+    - id: l4
+      from: setting
+      to: details
+      label: says which editor the file names open
+    - id: l5
+      from: opener
+      to: code-editor
+      label: opens a link with the file and line
+    - id: l6
+      from: details
+      to: code-editor
+      label: opens a link with the file and line
+  steps:
+    - id: editor.OPEN.1
+      nodeId: step
+      text: A double-click on a step, on the canvas or in the outline, opens the file that names it at that line.
+      retired: false
+    - id: editor.OPEN.2
+      nodeId: step
+      text: One click on a step only selects it, as before, and a double-click does not zoom or move the canvas.
+      retired: false
+    - id: editor.OPEN.3
+      nodeId: shortcut
+      text: The O key opens the code of the selected step. It is in the list of shortcuts and is turned off together with the other single keys.
+      retired: false
+    - id: editor.OPEN.4
+      nodeId: opener
+      text: When several places name the step, the first one in the Details panel opens, and the panel shows the others.
+      retired: false
+    - id: editor.OPEN.5
+      nodeId: opener
+      text: When no code names the step yet, a short message says so and nothing opens. The same happens when no repository is connected.
+      retired: false
+    - id: editor.OPEN.6
+      nodeId: opener
+      text: On a phone or another device, nothing opens and a message says that code opens only on the computer that runs the planner.
+      retired: false
+    - id: editor.CHOICE.1
+      nodeId: setting
+      text: A person can choose VS Code, VS Code Insiders or another editor. VS Code is used until they choose, and the choice stays after a reload.
+      retired: false
+    - id: editor.CHOICE.2
+      nodeId: setting
+      text: For another editor, the person enters its link with {path} and {line} in it. A link without both, or one that opens a website or runs a script, is refused with the reason.
+      retired: false
+    - id: editor.CHOICE.3
+      nodeId: details
+      text: The file names in the Details panel open in the chosen editor and say its name when pointed at.
+      retired: false
+  decisions:
+    - id: step-not-box
+      choice: The double-click works on a step, not on a whole box.
+      reason: A box has several steps, and each one is built in its own place. A step leads to exactly the line that names it.
+      rejected:
+        - option: A double-click anywhere on the box opens the code of its first step
+          why: It would often open a different place than the person expects.
+    - id: editor-link
+      choice: The page opens the editor through a link, such as vscode://file/..., as it does today.
+      reason: VS Code documents this for a file and a line. The planner server does not have to start programs, so there is no new way to run something on this computer.
+      rejected:
+        - option: The server starts the editor with a command
+          why: It would work with more editors, but then a request to the server could start a program.
+    - id: no-default-editor
+      choice: The person chooses the editor, because the page cannot find out which one is the default.
+      reason: Browsers do not tell a page which programs are installed. They also do not say whether a link worked, so the page cannot warn when the editor is missing.
+      rejected:
+        - option: Try several editors one after the other
+          why: The browser would ask about each one, and more than one could open.
+    - id: documented-editors
+      choice: Only VS Code and VS Code Insiders are in the list. Every other editor uses a link that the person enters.
+      reason: They are the only ones whose documentation was found to describe such a link. The documentation of Zed and of JetBrains that was read describes opening a line only from the command line. An editor can be added to the list once it was tried.
+      rejected:
+        - option: List Cursor, Zed and Antigravity now
+          why: It is not known whether their links open the right line.
+    - id: search-exists
+      choice: Searching for a step is not part of this plan.
+      reason: The search field above the outline already finds steps by ID and by words.
+      rejected: []
+  layout: {}

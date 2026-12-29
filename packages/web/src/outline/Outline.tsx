@@ -8,10 +8,17 @@ type OutlineProps = {
   plan: Plan;
   selected: Target | null;
   onSelect: (target: Target) => void;
+  /** Opens the code of a step, after a double-click on it. */
+  onOpenCode: (stepId: string) => void;
 };
 
 // canvas.OUTLINE.1
-export function Outline({ plan, selected, onSelect }: OutlineProps) {
+export function Outline({
+  plan,
+  selected,
+  onSelect,
+  onOpenCode,
+}: OutlineProps) {
   const [query, setQuery] = useState("");
   const list = useRef<HTMLDivElement>(null);
   const groups = searchOutline(plan, query);
@@ -94,6 +101,7 @@ export function Outline({ plan, selected, onSelect }: OutlineProps) {
                       type="button"
                       className={itemClass(isTarget(selected, "step", step.id))}
                       onClick={() => onSelect({ kind: "step", id: step.id })}
+                      onDoubleClick={() => onOpenCode(step.id)}
                     >
                       <span className="block font-mono text-xs text-muted">
                         {step.id}

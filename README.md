@@ -168,8 +168,14 @@ of a test. Go back to the canvas to see how far each step is:
 | Accepted | You looked at the code and accepted it |
 | Needs review | The step or its code changed after you accepted it |
 
-Select a step to read its code or open it in VS Code. Press **Accept this code**
-when it does what the step says.
+Select a step to read its code. Double-click it, or press **O**, to open that line
+in your editor. Your browser may ask first whether to start the editor. Press
+**Accept this code** when the code does what the step says.
+
+VS Code is used until you choose another editor in the **⋯** menu. For an editor
+that is not in the list, look up the link that opens a file at a line, and enter
+it with `{path}` and `{line}` in it. Code only opens on the computer that runs the
+planner.
 
 To see Tested, set up your tests to write a JUnit report, and add its path to
 `planner.json`. Keep the project ID that is already there:

@@ -14,6 +14,7 @@ export type PlanFlowNode = Node<
     onToggle: (nodeId: string) => void;
     selectedStep: string | null;
     onSelectStep: (stepId: string) => void;
+    onOpenCode?: ((stepId: string) => void) | undefined;
     /** Open comment threads, by step ID, and on the node itself. */
     stepComments: Record<string, number>;
     nodeComments: number;
@@ -120,6 +121,8 @@ export function PlanNodeCard({ data, selected }: NodeProps<PlanFlowNode>) {
                     event.stopPropagation();
                     onSelectStep(step.id);
                   }}
+                  // editor.OPEN.1, editor.OPEN.2
+                  onDoubleClick={() => data.onOpenCode?.(step.id)}
                 />
                 <span className="flex items-center justify-between gap-2 font-mono text-xs text-muted">
                   {step.id}
