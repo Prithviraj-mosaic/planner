@@ -36,16 +36,20 @@ afterAll(async () => {
   await rm(folder, { recursive: true, force: true, maxRetries: 5 });
 });
 
-const linkIn = (text: string) =>
-  text.match(/http:\/\/127\.0\.0\.1:5173\/sign-in#([\w-]{43})\s/)?.[1];
-
-test("auth.PERSON.1: start prints a link, and a second start prints a new one", async () => {
-  const first = linkIn(printed);
-  expect(first).toBeDefined();
+test("agent.LOCAL.1: start prints one address, and a second start prints the same", async () => {
+  const addresses = (text: string) => text.match(/https?:\/\/\S+/g);
+  expect(addresses(printed)).toEqual(["http://127.0.0.1:5173"]);
   const { stdout } = await run(...startArgs);
-  expect(stdout).toContain("already running at http://127.0.0.1:");
-  expect(linkIn(stdout)).toBeDefined();
-  expect(linkIn(stdout)).not.toBe(first);
+  expect(stdout).toContain("already running at");
+  expect(addresses(stdout)?.map((at) => at.replace(/\.$/, ""))).toEqual(
+    addresses(printed),
+  );
+});
+
+test("agent.LOCAL.2, agent.CONNECT.6: there is no --lan option and no token command", async () => {
+  await expect(run("start", "--lan")).rejects.toThrow("unknown option");
+  await expect(run("token", "list")).rejects.toThrow("unknown command");
+  expect((await run("--help")).stdout).not.toMatch(/token|sign in/i);
 });
 
 test("agent.INIT.1, agent.HOOK.1: a new repository starts without edits allowed", async () => {
@@ -65,39 +69,16 @@ test("agent.INIT.1, agent.HOOK.1: a new repository starts without edits allowed"
   expect(answer.permissionDecisionReason).toContain("no approved plan");
 });
 
-test("agent.TOKEN.1: Claude Code can sign in with the token from .env", async () => {
-  const { stdout } = await run("token", "create", "From a file");
-  const repository = join(folder, "with-env");
-  await mkdir(repository);
-  await writeFile(join(repository, ".env"), `PLANNER_TOKEN=${stdout.trim()}\n`);
-  const url = `${printed.match(/running at (\S+)/)?.[1]}/mcp`;
-  const helper = await promisify(execFile)(
-    process.execPath,
-    [bin, "hook", "mcp-headers"],
-    { cwd: repository, env: { ...env, CLAUDE_CODE_MCP_SERVER_URL: url } },
-  );
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {
-      ...JSON.parse(helper.stdout),
-      accept: "application/json, text/event-stream",
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
-  });
-  expect(response.status).toBe(200);
-  expect(await response.text()).toContain("get_plan");
-});
-
-test("agent.TOKEN.2, agent.CODEX.4, agent.OPENCODE.3: a tool connects with a token that is only in .env, and never sees it", async () => {
-  const token = (await run("token", "create", "Connection")).stdout.trim();
+test("agent.CONNECT.1, agent.CODEX.4, agent.OPENCODE.3: a tool connects without a token, and never sees the secret or an old token", async () => {
+  const token = "planner_left-from-before";
   const repository = join(folder, "with-connection");
   await mkdir(repository);
   await writeFile(join(repository, ".env"), `PLANNER_TOKEN=${token}\n`);
-  const { PLANNER_TOKEN: _, CLAUDE_PROJECT_DIR: __, ...clean } = env;
+  const running = await readFile(join(folder, "running.json"), "utf8");
+  const { secret } = JSON.parse(running);
   const connection = spawn(process.execPath, [bin, "mcp"], {
     cwd: repository,
-    env: clean,
+    env: { ...env, PLANNER_TOKEN: token },
   });
   let output = "";
   connection.stderr.on("data", (data) => {
@@ -132,7 +113,8 @@ test("agent.TOKEN.2, agent.CODEX.4, agent.OPENCODE.3: a tool connects with a tok
     content: [{ text: expect.stringContaining('"plans"') }],
   });
   expect(output).not.toContain(token);
-  expect(connection.spawnargs.join(" ")).not.toContain(token);
+  expect(secret).toMatch(/\S{20}/);
+  expect(output).not.toContain(secret);
   // It ends by itself when the coding tool goes away.
   const ended = new Promise((resolve) => connection.once("exit", resolve));
   connection.stdin.end();
@@ -155,25 +137,4 @@ test("backup.DATA.1: a running server is backed up, and the key only when asked"
   expect(await read("restored", "signing-key.pem")).toBe(
     await read("signing-key.pem"),
   );
-});
-
-test("auth.AGENT.1: a token is created, listed and revoked", async () => {
-  const url = printed.match(/running at (\S+)/)?.[1];
-  const { stdout } = await run("token", "create", "Claude Code");
-  const token = stdout.trim();
-  expect(token).toMatch(/^planner_[\w-]{43}$/);
-  const status = async () =>
-    (
-      await fetch(`${url}/api/projects`, {
-        headers: { authorization: `Bearer ${token}` },
-      })
-    ).status;
-  expect(await status()).toBe(200);
-  const list = (await run("token", "list")).stdout;
-  expect(list).toContain("Claude Code  (active");
-  expect(list).not.toContain(token);
-  const [, id = ""] = list.match(/^(\S+) {2}Claude Code/m) ?? [];
-  await run("token", "revoke", id);
-  expect(await status()).toBe(401);
-  await expect(run("token", "revoke", "nonsense")).rejects.toThrow("not found");
 });

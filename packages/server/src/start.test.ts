@@ -2,9 +2,6 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
-import { findRunning } from "./lock.ts";
-import { isPrivate, networkAddress } from "./network.ts";
-import { SignInLinks } from "./signIn.ts";
 import { start } from "./start.ts";
 
 let folder: string;
@@ -18,18 +15,17 @@ afterEach(async () => {
 });
 afterAll(() => rm(folder, { recursive: true, force: true }));
 
-async function run(webFolder?: string, network?: string) {
+async function run(webFolder?: string) {
   const server = await start({
     folder: join(folder, "data"),
     port: 0,
     ...(webFolder && { webFolder }),
-    ...(network && { network }),
   });
   running.push(server);
   return server;
 }
 
-test("server.START.1: the server cannot be reached from another device", async () => {
+test("server.START.1, agent.LOCAL.2: the server cannot be reached from another device", async () => {
   const { url } = await run();
   expect((await fetch(`${url}/api/health`)).ok).toBe(true);
   const outside = Object.values(networkInterfaces())
@@ -65,71 +61,34 @@ test("server.START.1: it starts again after a crash", async () => {
 test("server.START.1: the canvas is served with the API", async () => {
   await writeFile(join(folder, "index.html"), "<p>canvas</p>");
   const { url } = await run(folder);
-  for (const path of ["/", "/plans/some-id", "/sign-in"]) {
-    expect(await (await fetch(url + path)).text()).toBe("<p>canvas</p>");
-  }
-  expect((await fetch(`${url}/api/nothing`)).status).toBe(401);
-});
-
-test("server.LAN.1: another device can sign in and review, but not act as this computer", async () => {
-  // Stands in for a network address, and needs no opening in a firewall.
-  const { url, network = "" } = await run(undefined, "127.0.0.2");
-  expect(network).toBe(url.replace("127.0.0.1", "127.0.0.2"));
-  const running = await findRunning(join(folder, "data"));
-  expect(running).toMatchObject({ url, network });
-  const local = { "x-planner-secret": running?.secret ?? "" };
-  const post = (path: string, headers: Record<string, string>, body = {}) =>
-    fetch(path, { method: "POST", headers, body: JSON.stringify(body) });
-
-  const link = await post(`${url}/api/local/sign-in-link?for=phone`, local);
-  const { token } = (await link.json()) as { token: string };
-  expect(token).toMatch(/^[2-9a-z]{10}$/);
-  expect((await fetch(`${network}/api/projects`)).status).toBe(401);
-  const signedIn = await post(`${network}/api/sign-in`, {}, { token });
-  const cookie = signedIn.headers.get("set-cookie")?.split(";")[0] ?? "";
-  const mine = { headers: { cookie } };
-  expect((await fetch(`${network}/api/projects`, mine)).status).toBe(200);
-  expect(
-    (await post(`${network}/api/projects`, { cookie }, { name: "P" })).ok,
-  ).toBe(true);
-
-  // Even with the right secrets, and however the address is written.
-  for (const path of [
-    "/api/local/tokens",
-    "/api/%6cocal/tokens",
-    "/api/tokens",
-    "/api/devices",
-    "/mcp",
-  ]) {
-    const answer = await post(
-      network + path,
-      { ...local, cookie },
-      { name: "X" },
+  for (const path of ["/", "/plans/some-id"]) {
+    const answer = await fetch(url + path);
+    expect(await answer.text()).toBe("<p>canvas</p>");
+    // agent.LOCAL.3: no other website can put the canvas inside its own page.
+    expect(answer.headers.get("content-security-policy")).toBe(
+      "frame-ancestors 'none'",
     );
-    expect([path, answer.status]).toEqual([path, 403]);
   }
-  const foreign = { cookie, origin: "http://evil.test" };
-  expect(
-    (await post(`${network}/api/projects`, foreign, { name: "P" })).status,
-  ).toBe(403);
+  expect((await fetch(`${url}/api/nothing`)).status).toBe(404);
 });
 
-test("server.LAN.1: only a private address of this computer can be opened", async () => {
-  expect(["10.1.2.3", "172.20.0.1", "192.168.1.5"].every(isPrivate)).toBe(true);
-  expect(["8.8.8.8", "172.32.0.1", "0.0.0.0"].some(isPrivate)).toBe(false);
-  for (const address of ["0.0.0.0", "8.8.8.8", "127.0.0.1", "name"]) {
-    await expect(networkAddress(address)).rejects.toThrow("is not a private");
-  }
-});
-
-test("auth.DEVICE.2: the code for phones works until it is changed", () => {
-  const links = new SignInLinks();
-  const [code, normal] = [links.phone, links.create()];
-  expect([links.use(code), links.use(code)]).toEqual([true, true]);
-  expect([links.use(normal), links.use(normal)]).toEqual([true, false]);
-  links.changePhone();
-  expect(links.use(code)).toBe(false);
-  expect(links.use(links.phone)).toBe(true);
-  // A planner that starts again has another code.
-  expect(new SignInLinks().use(links.phone)).toBe(false);
+test("agent.LOCAL.1: plans are there without signing in, also after a restart", async () => {
+  const first = await run(folder);
+  const projects = async (url: string) => {
+    const answer = await fetch(`${url}/api/projects`);
+    expect(answer.headers.get("set-cookie")).toBeNull();
+    return (await answer.json()) as { name: string }[];
+  };
+  const made = await fetch(`${first.url}/api/projects`, {
+    method: "POST",
+    headers: { origin: first.url },
+    body: JSON.stringify({ name: "Kept" }),
+  });
+  expect(made.status).toBe(201);
+  await first.close();
+  const second = await run(folder);
+  expect(await projects(second.url)).toMatchObject([{ name: "Kept" }]);
+  // A bookmark of the address that signed a browser in.
+  const old = await fetch(`${second.url}/sign-in`, { redirect: "manual" });
+  expect(old.headers.get("location")).toBe("/");
 });

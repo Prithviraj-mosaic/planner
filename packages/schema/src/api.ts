@@ -49,7 +49,6 @@ export const requests = {
   newProject: z.strictObject({ name: words, id: z.uuid().optional() }),
   folder: z.strictObject({ folder: words }),
   accept: z.strictObject({ step: words, fingerprints: z.array(z.string()) }),
-  signIn: z.strictObject({ token: z.string() }),
   newTerm: termSchema,
   editTerm: z.strictObject({ version, entry: termSchema }),
 };
@@ -60,30 +59,6 @@ export type ChatAnswer = z.infer<typeof requests.chatAnswer>;
 export type ChatForm = { revisionId: string; number: number; message: string };
 
 export type Person = { id: string; name: string };
-
-/** A browser on another device, such as a phone, that is signed in. */
-export type Device = {
-  id: string;
-  name: string;
-  createdAt: string;
-  lastUsedAt: string;
-  /** This is the device that asks. */
-  current: boolean;
-};
-
-export type DeviceList = {
-  devices: Device[];
-  /** Another device can reach the server, and the one that asks may add it. */
-  canAdd: boolean;
-  onThisComputer: boolean;
-};
-
-export type AgentToken = {
-  id: string;
-  name: string;
-  createdAt: string;
-  revokedAt: string | null;
-};
 
 export type PlanSummary = {
   id: string;
@@ -132,7 +107,7 @@ export type PlanView = {
 
 export type AuditEvent = {
   id: string;
-  actor: { kind: "person" | "agent"; id: string };
+  actor: { kind: "person" | "agent"; id: string; name: string };
   action: string;
   planId: string | null;
   subjectId: string;
@@ -170,7 +145,6 @@ export type EditAnswer = { allowed: boolean; reason: string };
 export type ApiProblem = {
   code:
     | "invalid"
-    | "signed-out"
     | "forbidden"
     | "not-found"
     | "conflict"

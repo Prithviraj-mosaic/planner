@@ -14,3 +14,6 @@ terms:
     meaning: A command that another program, such as Claude Code, Codex or Git, runs on its own at a fixed moment. Ours runs before an edit or a commit and can refuse it.
     otherNames:
       - Hooks
+  - term: Planner connection
+    meaning: The command "planner mcp", which a coding tool starts on its own to reach the planner. It finds the running planner by itself.
+    otherNames: []

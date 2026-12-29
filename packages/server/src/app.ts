@@ -1,19 +1,13 @@
 import {
+  AGENT_HEADER,
   type ApiProblem,
-  type DeviceList,
   PRODUCT_NAME,
   requests,
-  signInPath,
 } from "@planner/schema";
 import { type Context, Hono } from "hono";
-import { getCookie } from "hono/cookie";
 import { z } from "zod";
-import {
-  createAgentToken,
-  listAgentTokens,
-  revokeAgentToken,
-} from "./agentTokens.ts";
-import { type Actor, change, listEvents } from "./audit.ts";
+import { agentCalled } from "./agents.ts";
+import { type Actor, listEvents } from "./audit.ts";
 import { readBackup } from "./backup.ts";
 import { allowChat, answerInChat, chatForm } from "./chat.ts";
 import { replyToThread, resolveThread, startThread } from "./comments.ts";
@@ -28,17 +22,7 @@ import {
   termHistory,
   updateTerm,
 } from "./glossary.ts";
-import {
-  agentOf,
-  agentsOnlyRead,
-  authenticate,
-  deviceOf,
-  type Env,
-  notFromNetwork,
-  onlyLocal,
-  SESSION_COOKIE,
-  setSessionCookie,
-} from "./guard.ts";
+import { changesFromPage, onlyLocal, onlyPrograms } from "./guard.ts";
 import { mcpHandler } from "./mcp.ts";
 import {
   createPlan,
@@ -49,7 +33,7 @@ import {
   saveDraft,
   submitDraft,
 } from "./plans.ts";
-import { forbidden, notFound, Problem } from "./problem.ts";
+import { notFound, Problem } from "./problem.ts";
 import {
   createProject,
   getPerson,
@@ -67,13 +51,6 @@ import {
   exportPlan,
   tracePlan,
 } from "./repository.ts";
-import { sameSecret } from "./secrets.ts";
-import {
-  createSession,
-  listDevices,
-  removeDevice,
-  SignInLinks,
-} from "./signIn.ts";
 import type { Signer } from "./signing.ts";
 import { mayEdit } from "./work.ts";
 
@@ -107,14 +84,21 @@ function idOf(c: Context, what: string): string {
   return id.data;
 }
 
+/** A header can only hold plain letters, so names are sent encoded. */
+function decoded(name = ""): string {
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return "";
+  }
+}
+
 export type AppOptions = {
   db: Database;
   /** The person who uses this computer. */
   personId: string;
   /** The names and ports this server answers to, such as "127.0.0.1:4317". */
   hosts: () => readonly string[];
-  /** Where other devices reach this server, such as "http://192.168.1.5:4317". */
-  network?: () => string | undefined;
   /** Known only to programs that can read this user's files. */
   secret: string;
   /** Signs approvals in the name of that person. */
@@ -122,23 +106,11 @@ export type AppOptions = {
 };
 
 // server.API.1
-export function createApp({
-  db,
-  personId,
-  hosts,
-  network,
-  secret,
-  signer,
-}: AppOptions) {
-  const app = new Hono<Env>();
-  const links = new SignInLinks();
-  const local: Actor = { kind: "person", id: personId };
+export function createApp({ db, personId, hosts, secret, signer }: AppOptions) {
+  const app = new Hono();
+  const person: Actor = { kind: "person", id: personId };
 
   app.use("*", onlyLocal(hosts));
-  app.use("/mcp", notFromNetwork);
-  app.use("/api/local/*", notFromNetwork);
-  app.post("/api/tokens", notFromNetwork);
-  app.post("/api/devices", notFromNetwork);
 
   app.onError((error, c) => {
     if (error instanceof Problem) return c.json(error.body, error.status);
@@ -152,47 +124,8 @@ export function createApp({
 
   app.get("/api/health", (c) => c.json({ name: PRODUCT_NAME }));
 
-  app.post("/api/sign-in", async (c) => {
-    const { token } = await read(c, requests.signIn);
-    if (!links.use(token)) {
-      throw new Problem(401, {
-        code: "signed-out",
-        message: "This link was already used, or is out of date.",
-      });
-    }
-    const session = await createSession(db, personId, {
-      device: deviceOf(c),
-      replaces: getCookie(c, SESSION_COOKIE),
-    });
-    setSessionCookie(c, session);
-    return c.json({ id: personId });
-  });
-
   // For the command line, which proves it can read this user's files.
-  app.use("/api/local/*", async (c, next) => {
-    if (!sameSecret(c.req.header("x-planner-secret") ?? "", secret)) {
-      throw forbidden("Only the command line can do this.");
-    }
-    await next();
-  });
-  const recordLink = <T>(actor: Actor, result: T) =>
-    change(db, actor, async () => ({
-      result,
-      event: { action: "session.link", subjectId: personId },
-    }));
-  app.post("/api/local/sign-in-link", async (c) => {
-    const phone = c.req.query("for") === "phone";
-    const token = phone ? links.phone : links.create();
-    return c.json(await recordLink(local, { token }), 201);
-  });
-  app.get("/api/local/tokens", async (c) => c.json(await listAgentTokens(db)));
-  app.post("/api/local/tokens", async (c) => {
-    const { name } = await read(c, requests.name);
-    return c.json(await createAgentToken(db, local, name), 201);
-  });
-  app.post("/api/local/tokens/:id/revoke", async (c) =>
-    c.json(await revokeAgentToken(db, local, idOf(c, "active token"))),
-  );
+  app.use("/api/local/*", onlyPrograms(secret));
 
   // backup.DATA.1
   app.get("/api/local/backup", async (c) => c.json(await readBackup(db)));
@@ -201,23 +134,24 @@ export function createApp({
   app.get("/api/local/projects", async (c) => c.json(await listProjects(db)));
   app.post("/api/local/projects", async (c) => {
     const { name, id } = await read(c, requests.newProject);
-    return c.json(await createProject(db, local, name, id), 201);
+    return c.json(await createProject(db, person, name, id), 201);
   });
 
   app.put("/api/local/projects/:id/folder", async (c) => {
     const { folder } = await read(c, requests.folder);
-    return c.json(await connectFolder(db, local, idOf(c, "project"), folder));
+    return c.json(await connectFolder(db, person, idOf(c, "project"), folder));
   });
 
   // agent.CHAT.1
-  // Only the planner's own programs come here. The token of an agent does not.
+  // The tools of an agent do not come here. "planner mcp" does, with the answer
+  // that the person gave in the form.
   app.get("/api/local/plans/:id/form", async (c) =>
     c.json(await chatForm(db, idOf(c, "plan"))),
   );
   app.post("/api/local/revisions/:id/answer", async (c) => {
     const answer = await read(c, requests.chatAnswer);
     const id = idOf(c, "revision");
-    return c.json(await answerInChat(db, local, signer, id, answer), 201);
+    return c.json(await answerInChat(db, person, signer, id, answer), 201);
   });
 
   // agent.HOOK.1
@@ -233,102 +167,50 @@ export function createApp({
     db,
     linkTo: (planId) => `http://${hosts()[0]}/plans/${planId}`,
   });
-  app.all("/mcp", async (c) => mcp(c.req.raw, await agentOf(db, c)));
+  app.all("/mcp", onlyPrograms(secret), async (c) => {
+    const agent = await agentCalled(db, decoded(c.req.header(AGENT_HEADER)));
+    return mcp(c.req.raw, agent);
+  });
 
-  // Everything below needs someone who is signed in.
-  app.use("/api/*", authenticate(db), agentsOnlyRead);
+  // agent.LOCAL.1
+  // Nobody signs in. Whoever uses the planner page here is the person.
+  app.use("/api/*", changesFromPage);
 
-  app.get("/api/person", async (c) =>
-    c.json(await getPerson(db, c.get("actor").id)),
-  );
+  app.get("/api/person", async (c) => c.json(await getPerson(db, person.id)));
   app.patch("/api/person", async (c) => {
     const { name } = await read(c, requests.name);
-    return c.json(await renamePerson(db, c.get("actor"), name));
-  });
-
-  // auth.AGENT.3
-  app.get("/api/tokens", async (c) => {
-    if (c.get("actor").kind !== "person") {
-      throw forbidden("Only a person can see the tokens.");
-    }
-    return c.json(await listAgentTokens(db));
-  });
-  app.post("/api/tokens", async (c) => {
-    const { name } = await read(c, requests.name);
-    return c.json(await createAgentToken(db, c.get("actor"), name), 201);
-  });
-  app.delete("/api/tokens/:id", async (c) =>
-    c.json(await revokeAgentToken(db, c.get("actor"), idOf(c, "active token"))),
-  );
-
-  // auth.DEVICE.1
-  app.get("/api/devices", async (c) => {
-    if (c.get("actor").kind !== "person") {
-      throw forbidden("Only a person can see the devices.");
-    }
-    const list: DeviceList = {
-      devices: await listDevices(db, c.get("sessionId")),
-      canAdd: Boolean(network?.()) && !c.env?.fromNetwork,
-      onThisComputer: !c.env?.fromNetwork,
-    };
-    return c.json(list);
-  });
-  /** Shows the address that signs in other devices. */
-  app.post("/api/devices", async (c) => {
-    const at = network?.();
-    if (!at) {
-      throw forbidden(
-        `Start ${PRODUCT_NAME} with --lan first, so a phone can reach it.`,
-      );
-    }
-    const address = at + signInPath(links.phone);
-    return c.json(await recordLink(c.get("actor"), { address }), 201);
-  });
-  app.delete("/api/devices/:id", async (c) => {
-    const removed = await removeDevice(db, c.get("actor"), idOf(c, "device"));
-    links.changePhone();
-    return c.json(removed);
+    return c.json(await renamePerson(db, person, name));
   });
 
   app.get("/api/projects", async (c) => c.json(await listProjects(db)));
   app.post("/api/projects", async (c) => {
     const { name } = await read(c, requests.name);
-    return c.json(await createProject(db, c.get("actor"), name), 201);
+    return c.json(await createProject(db, person, name), 201);
   });
   app.patch("/api/projects/:id", async (c) => {
     const { name } = await read(c, requests.name);
-    return c.json(
-      await renameProject(db, c.get("actor"), idOf(c, "project"), name),
-    );
+    return c.json(await renameProject(db, person, idOf(c, "project"), name));
   });
   app.delete("/api/projects/:id", async (c) =>
-    c.json(await deleteProject(db, c.get("actor"), idOf(c, "project"))),
+    c.json(await deleteProject(db, person, idOf(c, "project"))),
   );
   app.put("/api/projects/:id/chat", async (c) => {
     const { allowed } = await read(c, requests.allowChat);
-    return c.json(
-      await allowChat(db, c.get("actor"), idOf(c, "project"), allowed),
-    );
+    return c.json(await allowChat(db, person, idOf(c, "project"), allowed));
   });
   app.get("/api/projects/:id/events", async (c) => {
     const { id } = await getProject(db, idOf(c, "project"));
-    return c.json(await listEvents(db, id));
+    return c.json(await listEvents(db, { projectId: id }));
   });
 
   app.post("/api/projects/:id/plans", async (c) => {
     const plan = await read(c, requests.newPlan);
-    return c.json(
-      await createPlan(db, c.get("actor"), idOf(c, "project"), plan),
-      201,
-    );
+    return c.json(await createPlan(db, person, idOf(c, "project"), plan), 201);
   });
   app.post("/api/projects/:id/import", async (c) => {
     const { file, replaceVersion } = await read(c, requests.importPlan);
     const id = idOf(c, "project");
-    return c.json(
-      await importPlan(db, c.get("actor"), id, file, replaceVersion),
-      201,
-    );
+    return c.json(await importPlan(db, person, id, file, replaceVersion), 201);
   });
 
   app.get("/api/plans/:id", async (c) =>
@@ -336,48 +218,36 @@ export function createApp({
   );
   app.put("/api/plans/:id/draft", async (c) => {
     const { version, plan } = await read(c, requests.saveDraft);
-    return c.json(
-      await saveDraft(db, c.get("actor"), idOf(c, "plan"), version, plan),
-    );
+    return c.json(await saveDraft(db, person, idOf(c, "plan"), version, plan));
   });
   app.delete("/api/plans/:id", async (c) =>
-    c.json(await deletePlan(db, c.get("actor"), idOf(c, "plan"))),
+    c.json(await deletePlan(db, person, idOf(c, "plan"))),
   );
   app.patch("/api/plans/:id", async (c) => {
     const { archived } = await read(c, requests.archive);
-    return c.json(
-      await archivePlan(db, c.get("actor"), idOf(c, "plan"), archived),
-    );
+    return c.json(await archivePlan(db, person, idOf(c, "plan"), archived));
   });
   app.post("/api/plans/:id/discard", async (c) => {
     const { version } = await read(c, requests.atVersion);
-    return c.json(
-      await discardDraft(db, c.get("actor"), idOf(c, "plan"), version),
-    );
+    return c.json(await discardDraft(db, person, idOf(c, "plan"), version));
   });
   app.post("/api/plans/:id/revisions", async (c) => {
     const { version } = await read(c, requests.atVersion);
-    return c.json(
-      await submitDraft(db, c.get("actor"), idOf(c, "plan"), version),
-      201,
-    );
+    return c.json(await submitDraft(db, person, idOf(c, "plan"), version), 201);
   });
 
   app.get("/api/revisions/:id", async (c) =>
     c.json(await getRevision(db, idOf(c, "revision"))),
   );
   app.post("/api/revisions/:id/approvals", async (c) =>
-    c.json(
-      await approveAndSave(db, c.get("actor"), signer, idOf(c, "revision")),
-      201,
-    ),
+    c.json(await approveAndSave(db, person, signer, idOf(c, "revision")), 201),
   );
 
   app.get("/api/plans/:id/repository", async (c) =>
     c.json(await describeRepository(db, idOf(c, "plan"))),
   );
   app.post("/api/plans/:id/export", async (c) =>
-    c.json(await exportPlan(db, c.get("actor"), idOf(c, "plan")), 201),
+    c.json(await exportPlan(db, person, idOf(c, "plan")), 201),
   );
   app.get("/api/plans/:id/trace", async (c) =>
     c.json(await tracePlan(db, idOf(c, "plan"))),
@@ -385,23 +255,23 @@ export function createApp({
   app.post("/api/plans/:id/accept", async (c) => {
     const seen = await read(c, requests.accept);
     const id = idOf(c, "plan");
-    return c.json(await acceptStep(db, c.get("actor"), signer, id, seen), 201);
+    return c.json(await acceptStep(db, person, signer, id, seen), 201);
   });
 
   app.post("/api/plans/:id/threads", async (c) => {
     const { target, text } = await read(c, requests.newThread);
     const id = idOf(c, "plan");
-    return c.json(await startThread(db, c.get("actor"), id, target, text), 201);
+    return c.json(await startThread(db, person, id, target, text), 201);
   });
   app.post("/api/threads/:id/comments", async (c) => {
     const { text } = await read(c, requests.newComment);
     const id = idOf(c, "comment thread");
-    return c.json(await replyToThread(db, c.get("actor"), id, text), 201);
+    return c.json(await replyToThread(db, person, id, text), 201);
   });
   app.patch("/api/threads/:id", async (c) => {
     const { resolved } = await read(c, requests.resolve);
     const id = idOf(c, "comment thread");
-    return c.json(await resolveThread(db, c.get("actor"), id, resolved));
+    return c.json(await resolveThread(db, person, id, resolved));
   });
 
   app.get("/api/projects/:id/glossary", async (c) =>
@@ -409,10 +279,7 @@ export function createApp({
   );
   app.post("/api/projects/:id/glossary", async (c) => {
     const entry = await read(c, requests.newTerm);
-    return c.json(
-      await addTerm(db, c.get("actor"), idOf(c, "project"), entry),
-      201,
-    );
+    return c.json(await addTerm(db, person, idOf(c, "project"), entry), 201);
   });
   app.get("/api/glossary/:id/history", async (c) =>
     c.json(await termHistory(db, idOf(c, "term"))),
@@ -420,14 +287,12 @@ export function createApp({
   app.put("/api/glossary/:id", async (c) => {
     const { version, entry } = await read(c, requests.editTerm);
     return c.json(
-      await updateTerm(db, c.get("actor"), idOf(c, "term"), version, entry),
+      await updateTerm(db, person, idOf(c, "term"), version, entry),
     );
   });
   app.delete("/api/glossary/:id", async (c) => {
     const { version } = await read(c, requests.atVersion);
-    return c.json(
-      await deleteTerm(db, c.get("actor"), idOf(c, "term"), version),
-    );
+    return c.json(await deleteTerm(db, person, idOf(c, "term"), version));
   });
 
   // glossary.AGENT.1
@@ -435,13 +300,10 @@ export function createApp({
     c.json(await listSuggestions(db, idOf(c, "project"))),
   );
   app.post("/api/suggestions/:id/accept", async (c) =>
-    c.json(
-      await acceptSuggestion(db, c.get("actor"), idOf(c, "suggestion")),
-      201,
-    ),
+    c.json(await acceptSuggestion(db, person, idOf(c, "suggestion")), 201),
   );
   app.delete("/api/suggestions/:id", async (c) =>
-    c.json(await dismissSuggestion(db, c.get("actor"), idOf(c, "suggestion"))),
+    c.json(await dismissSuggestion(db, person, idOf(c, "suggestion"))),
   );
 
   app.all("/api/*", () => {

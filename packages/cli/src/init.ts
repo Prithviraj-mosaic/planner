@@ -6,7 +6,6 @@ import { PRODUCT_NAME } from "@planner/schema/product";
 import { dataFolder, findRunning } from "@planner/server";
 import { ask } from "./local.ts";
 import { git, PROJECT_FILE, projectIn, readIfThere } from "./repository.ts";
-import { ownFolder, TOKEN, tokenInFiles } from "./token.ts";
 
 type Project = { id: string; name: string };
 type Json = Record<string, unknown>;
@@ -46,17 +45,21 @@ function editJson(
   return `${JSON.stringify(next, null, indent)}\n`;
 }
 
-/** The command that signs in by itself. It holds no path of this computer. */
+/** The command that finds the planner. It holds no path of this computer. */
 const connection = { type: "stdio", command: PRODUCT_NAME, args: ["mcp"] };
 
-/** Whether a connection is exactly as this program wrote it before. */
+/**
+ * Whether a connection is exactly as this program wrote it before, when agents
+ * still needed a token.
+ */
 function isEarlier(server: Json): boolean {
   const { type, url, headers, headersHelper, ...rest } = server;
   const helper = `${PRODUCT_NAME} hook mcp-headers || echo {}`;
+  const variable = `\${${PRODUCT_NAME.toUpperCase()}_TOKEN}`;
   return (
     type === "http" &&
     /^http:\/\/127\.0\.0\.1:\d+\/mcp$/.test(String(url)) &&
-    isDeepStrictEqual(headers, { Authorization: `Bearer \${${TOKEN}}` }) &&
+    isDeepStrictEqual(headers, { Authorization: `Bearer ${variable}` }) &&
     (headersHelper === undefined || headersHelper === helper) &&
     Object.keys(rest).length === 0
   );
@@ -110,10 +113,9 @@ async function findProject(
   wanted?: string,
 ) {
   if (known && !(await findRunning(dataFolder()))) return known;
-  const { answer: projects } = await ask<Project[]>("GET", "/projects");
+  const projects = await ask<Project[]>("GET", "/projects");
   const create = async (name: string, id?: string) =>
-    (await ask<Project>("POST", "/projects", { name, ...(id && { id }) }))
-      .answer.id;
+    (await ask<Project>("POST", "/projects", { name, ...(id && { id }) })).id;
   const name = basename(folder);
   if (known) {
     const there = projects.some(({ id }) => id === known);
@@ -143,11 +145,7 @@ async function findProject(
  * Connects a repository to the planner and to Claude Code. Reads every file
  * before it writes any, so a file it cannot read leaves nothing half done.
  */
-export async function init(
-  place: string,
-  wanted?: string,
-  own = ownFolder,
-): Promise<string[]> {
+export async function init(place: string, wanted?: string): Promise<string[]> {
   const top = await git(resolve(place), "rev-parse", "--show-toplevel");
   if (!top) throw new Error(`${resolve(place)} is not in a Git repository.`);
   const root = resolve(top);
@@ -198,7 +196,7 @@ export async function init(
   if (!isDeepStrictEqual(used, connection)) {
     said.push(
       "",
-      `"${PRODUCT_NAME}" in .mcp.json was changed by someone, so it was kept. To let ${PRODUCT_NAME} sign in by itself, replace it with:`,
+      `"${PRODUCT_NAME}" in .mcp.json was changed by someone, so it was kept. If the tools of ${PRODUCT_NAME} do not work, replace it with:`,
       `"${PRODUCT_NAME}": ${JSON.stringify(connection)}`,
     );
   }
@@ -222,17 +220,6 @@ export async function init(
       "",
       `Run this again while ${PRODUCT_NAME} is running, so approved plans can be saved here.`,
     );
-  }
-  if (!process.env[TOKEN] && !(await tokenInFiles(root, own))) {
-    said.push(
-      "",
-      `${TOKEN} is not set, so Claude Code cannot sign in yet. Make a token with: ${PRODUCT_NAME} token create "Claude Code"`,
-      `Then add this line to ${join(own, ".env")}: ${TOKEN}=<the token>`,
-    );
-  }
-  const hasFile = (await readIfThere(join(root, ".env"))) !== null;
-  if (hasFile && (await git(root, "check-ignore", ".env")) === null) {
-    said.push("", "Add .env to .gitignore, so no token is committed.");
   }
   return said;
 }

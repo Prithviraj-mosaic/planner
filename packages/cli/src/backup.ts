@@ -22,7 +22,7 @@ export async function backup(
 ): Promise<string[]> {
   const folder = dataFolder();
   const records = (await findRunning(folder))
-    ? (await ask<Backup>("GET", "/backup")).answer
+    ? await ask<Backup>("GET", "/backup")
     : await backupFolder(folder);
   if (includeKey) {
     records.signingKey = await readFile(join(folder, KEY_FILE), "utf8");

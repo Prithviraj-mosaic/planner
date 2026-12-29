@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
 import example from "../examples/notifications.json" with { type: "json" };
 import { fromMenu, newProject, nodes, open, saved, shown } from "./helpers.ts";
+import { fromPage } from "./places.ts";
 
 async function exported(page: Page): Promise<string> {
   const download = page.waitForEvent("download");
@@ -55,7 +56,10 @@ test("canvas.SAVE.1: an exported plan imports without differences", async ({
   const answer = await page.request.get(url.replace("/plans", "/api/plans"));
   const { project } = await answer.json();
   const name = `Export ${project.id}`;
-  await page.request.patch(`/api/projects/${project.id}`, { data: { name } });
+  await page.request.patch(`/api/projects/${project.id}`, {
+    data: { name },
+    headers: fromPage,
+  });
   await page.getByRole("link", { name: "All plans" }).click();
   page.on("dialog", (dialog) => dialog.accept());
   await importText(page, name, first);

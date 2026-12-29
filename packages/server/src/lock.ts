@@ -12,8 +12,6 @@ export type Running = {
   url: string;
   /** Where the canvas is shown. */
   canvas: string;
-  /** Where other devices on the network can open it, if they can. */
-  network?: string;
   /** Proves that a program can read this user's files. */
   secret: string;
 };
@@ -57,9 +55,9 @@ async function answers(url: string): Promise<boolean> {
 export async function findRunning(folder: string): Promise<Running | null> {
   try {
     const owner: Owner = JSON.parse(await readFile(join(folder, FILE), "utf8"));
-    const { url, canvas, network, secret } = owner;
+    const { url, canvas, secret } = owner;
     if (!url || !canvas || !secret || !(await answers(url))) return null;
-    return { url, canvas, secret, ...(network && { network }) };
+    return { url, canvas, secret };
   } catch {
     return null;
   }
@@ -87,7 +85,7 @@ export async function claim(folder: string, patience = 10_000) {
       // It is being written or removed right now. Look again shortly.
     }
     if (owner?.url && (await answers(owner.url))) {
-      throw new AlreadyRunning(owner.url);
+      throw new AlreadyRunning(owner.canvas ?? owner.url);
     }
     // A live program may still be starting. After a while it is taken to be
     // another program that was given the same number.

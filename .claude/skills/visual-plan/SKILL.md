@@ -10,9 +10,9 @@ Code in this repository is edited only with an approved plan or a declared patch
 A hook checks this before every edit. Do not work around it, for example by
 writing files from a shell command.
 
-If the `planner` tools are missing, stop. Ask the person to run `planner start`,
-to check that `PLANNER_TOKEN` is set or in a `.env` file, and to connect again
-with `/mcp`. Never read the `.env` file yourself.
+If the `planner` tools are missing, stop. Ask the person to run `planner init` in
+this repository and to connect again with `/mcp`. When a tool says that the
+planner is not running, ask them to run `planner start`.
 
 ## 1. Choose the size
 

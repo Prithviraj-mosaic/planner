@@ -249,21 +249,6 @@ export const glossaryNames = pgTable(
   (table) => [primaryKey({ columns: [table.projectId, table.name] })],
 );
 
-// auth.PERSON.1
-/** Signed-in browsers. Only a hash is kept, so the data cannot sign in. */
-export const sessions = pgTable("sessions", {
-  id: id(),
-  personId: uuid()
-    .notNull()
-    .references(() => people.id),
-  tokenHash: text().notNull().unique(),
-  createdAt: createdAt(),
-  expiresAt: timestamp({ withTimezone: true }).notNull(),
-  /** What it is called in the list. Empty for browsers on this computer. */
-  device: text(),
-  lastUsedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
-});
-
 // glossary.AGENT.1
 /** Terms from agents. A row leaves when a person accepts or dismisses it. */
 export const glossarySuggestions = pgTable(
@@ -275,7 +260,7 @@ export const glossarySuggestions = pgTable(
       .references(() => projects.id),
     agentId: uuid()
       .notNull()
-      .references(() => agentTokens.id),
+      .references(() => agents.id),
     term: text().notNull(),
     meaning: text().notNull(),
     otherNames: json().$type<string[]>().notNull(),
@@ -284,14 +269,10 @@ export const glossarySuggestions = pgTable(
   (table) => [index().on(table.projectId)],
 );
 
-// auth.AGENT.1
-export const agentTokens = pgTable("agent_tokens", {
+// agent.CONNECT.4, agent.CONNECT.5
+/** Coding tools by name, so that records can say which one made them. */
+export const agents = pgTable("agents", {
   id: id(),
   name: text().notNull(),
-  createdBy: uuid()
-    .notNull()
-    .references(() => people.id),
-  tokenHash: text().notNull().unique(),
   createdAt: createdAt(),
-  revokedAt: timestamp({ withTimezone: true }),
 });

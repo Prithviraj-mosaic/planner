@@ -50,9 +50,15 @@ function tablesInOrder(): string[] {
   return order;
 }
 
-/** Signed-in browsers and folders, which belong to one computer. */
-export const LEFT_OUT = ["sessions", "repositories"];
+/** Folders, which belong to one computer. */
+export const LEFT_OUT = ["repositories"];
 const TABLES = tablesInOrder().filter((name) => !LEFT_OUT.includes(name));
+
+// agent.CONNECT.5
+/** Also the tables that only older backups have, after what they refer to. */
+const LOADED = TABLES.flatMap((name) =>
+  name === "people" ? [name, "agent_tokens"] : [name],
+);
 
 const journalOf = async (folder: string) =>
   JSON.parse(await readFile(join(folder, "meta", "_journal.json"), "utf8")) as {
@@ -122,7 +128,7 @@ export function parseBackup(text: string): Backup {
     );
   }
   const unknown = Object.keys(result.data.tables).filter(
-    (name) => !TABLES.includes(name),
+    (name) => !LOADED.includes(name),
   );
   if (unknown.length > 0) {
     throw new Error(`This backup has unknown records: ${unknown.join(", ")}.`);
@@ -132,7 +138,7 @@ export function parseBackup(text: string): Backup {
 
 async function load(db: Database, { tables }: Backup) {
   await db.transaction(async (tx) => {
-    for (const name of TABLES) {
+    for (const name of LOADED) {
       const rows = tables[name] ?? [];
       if (rows.length === 0) continue;
       const table = sql.identifier(name);

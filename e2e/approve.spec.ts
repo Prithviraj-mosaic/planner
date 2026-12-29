@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
+import { approveInChat } from "./asProgram.ts";
 import { fromMenu, newProject, nodes, open, openMenu } from "./helpers.ts";
-import { approveInChat } from "./signIn.ts";
+import { fromPage } from "./places.ts";
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -68,10 +69,10 @@ test("agent.CHAT.8: the page shows that a plan was approved in the chat, and whe
   await expect(page.getByText("Revision 1, not approved")).toBeVisible();
   const path = `/api${new URL(page.url()).pathname}`;
   const view = await (await page.request.get(path)).json();
-  const origin = { origin: baseURL ?? "" };
+
   await page.request.put(`/api/projects/${view.project.id}/chat`, {
     data: { allowed: true },
-    headers: origin,
+    headers: fromPage,
   });
   await approveInChat(baseURL ?? "", view.revisions[0].id);
   await page.reload();

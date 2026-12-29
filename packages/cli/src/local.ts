@@ -1,12 +1,12 @@
-import { PRODUCT_NAME, signInPath } from "@planner/schema/product";
-import { dataFolder, findRunning, type Running } from "@planner/server";
+import { PRODUCT_NAME } from "@planner/schema/product";
+import { dataFolder, findRunning } from "@planner/server";
 
 /** Asks the running server, which is the only one that can use the data. */
 export async function ask<T>(
   method: "GET" | "POST" | "PUT",
   path: string,
   body?: unknown,
-): Promise<{ answer: T; running: Running }> {
+): Promise<T> {
   const running = await findRunning(dataFolder());
   if (!running) {
     throw new Error(
@@ -23,26 +23,5 @@ export async function ask<T>(
   });
   const answer = JSON.parse(await response.text());
   if (!response.ok) throw new Error(answer.message);
-  return { answer, running };
-}
-
-/** A new link that signs a browser in once. */
-export async function signInLink(): Promise<string> {
-  const { answer, running } = await ask<{ token: string }>(
-    "POST",
-    "/sign-in-link",
-  );
-  return running.canvas + signInPath(answer.token);
-}
-
-// server.LAN.1
-/** The same for another device, or null when the network is closed. */
-export async function phoneLink(): Promise<string | null> {
-  const running = await findRunning(dataFolder());
-  if (!running?.network) return null;
-  const { answer } = await ask<{ token: string }>(
-    "POST",
-    "/sign-in-link?for=phone",
-  );
-  return running.network + signInPath(answer.token);
+  return answer;
 }

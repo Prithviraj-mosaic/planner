@@ -37,6 +37,15 @@ test("agent.SKILL.3: changes can be asked for in the chat, but a message approve
   expect(words).toContain("An ordinary chat message never approves a plan");
 });
 
+test("agent.CONNECT.6: no guide or skill tells a person to make a token or sign in", () => {
+  expect(skill).not.toMatch(/token|sign in|\.env/i);
+  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  expect(readme).not.toMatch(
+    /token create|(make|create|put).{0,20}token|sign(s|ed)? in|--lan/i,
+  );
+  expect(readme).toContain("Any program on this computer");
+});
+
 test("agent.SKILL.5: the plan is shown unchanged, and the form opens only when asked for", () => {
   expect(words).toContain("call `read_plan_text` and show its text unchanged");
   expect(words).toContain(

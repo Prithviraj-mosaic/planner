@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
+import { callTool } from "./asProgram.ts";
 import { nodes, open, openTab } from "./helpers.ts";
-import { callTool } from "./signIn.ts";
+import { fromPage } from "./places.ts";
 
 const panel = (page: Page) =>
   page.getByRole("complementary", { name: "Glossary" });
@@ -169,6 +170,7 @@ test.describe("on a phone", () => {
     const view = await (await page.request.get(`/api/plans/${id}`)).json();
     await page.request.post(`/api/projects/${view.project.id}/glossary`, {
       data: { term: "Partition", meaning: "One ordered part.", otherNames: [] },
+      headers: fromPage,
     });
     await page.reload();
     const topic = nodes(page).filter({ hasText: "Kafka topic" });

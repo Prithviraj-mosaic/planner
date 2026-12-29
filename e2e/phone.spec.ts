@@ -58,7 +58,7 @@ test("canvas.PHONE.1: a plan can be read, commented on and approved on a phone",
   expect(await fits()).toBe(true);
 
   await page.goto("/");
-  await expect(page.getByText("Tokens can only be made")).toBeVisible();
+  await expect(button("New plan").first()).toBeVisible();
   expect(await fits()).toBe(true);
 });
 

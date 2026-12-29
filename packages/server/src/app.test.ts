@@ -5,16 +5,16 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import {
   type AuditEvent,
-  type DeviceList,
   type PlanView,
   type ProjectSummary,
   parsePlanFile,
 } from "@planner/schema";
-import { eq, isNotNull, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import example from "../../../examples/notifications.json" with {
   type: "json",
 };
+import { agentCalled } from "./agents.ts";
 import { createApp } from "./app.ts";
 import type { Actor } from "./audit.ts";
 import { allowChat } from "./chat.ts";
@@ -23,10 +23,8 @@ import { suggestTerm } from "./glossary.ts";
 import { approveRevision } from "./plans.ts";
 import { localPerson } from "./projects.ts";
 import { connectFolder, tracePlan } from "./repository.ts";
-import { hashSecret } from "./secrets.ts";
-import { createSession, deviceName } from "./signIn.ts";
 import { openSigner, type Signer } from "./signing.ts";
-import { agentTokens, auditEvents, sessions } from "./tables.ts";
+import { agents, auditEvents } from "./tables.ts";
 
 const parsed = parsePlanFile(example);
 if (!parsed.ok) throw new Error("The example is not valid.");
@@ -36,7 +34,6 @@ let db: Database;
 let close: () => Promise<void>;
 let app: ReturnType<typeof createApp>;
 let me: Actor;
-let cookie: string;
 let folder: string;
 let signer: Signer;
 const HOST = "127.0.0.1:4317";
@@ -51,11 +48,9 @@ beforeAll(async () => {
     db,
     personId: me.id,
     hosts: () => [HOST],
-    network: () => "http://192.168.1.5:4317",
     secret: SECRET,
     signer,
   });
-  cookie = `planner_session=${await createSession(db, me.id)}`;
 });
 afterAll(async () => {
   await close();
@@ -63,13 +58,15 @@ afterAll(async () => {
 });
 
 type Headers = Record<string, string>;
+/** What a browser adds when the planner page asks for something. */
+const page: Headers = { origin: `http://${HOST}` };
 
-/** Sends a request as the signed-in person, unless other headers are given. */
+/** Sends a request from the planner page, unless other headers are given. */
 async function send(
   method: string,
   path: string,
   body?: unknown,
-  headers: Headers = { cookie },
+  headers: Headers = page,
 ) {
   const response = await app.request(path, {
     method,
@@ -83,7 +80,7 @@ async function send(
   return {
     status: response.status,
     body: JSON.parse(await response.text()),
-    cookie: response.headers.get("set-cookie"),
+    headers: response.headers,
   };
 }
 
@@ -313,232 +310,109 @@ test("glossary.TERM.1: the history shows what a term meant before", async () => 
   ]);
 });
 
-const newLink = async (): Promise<string> =>
-  (await send("POST", "/api/local/sign-in-link", undefined, local)).body.token;
-const newToken = async (): Promise<{ id: string; token: string }> =>
-  (await send("POST", "/api/local/tokens", { name: "Claude Code" }, local))
-    .body;
-
-const newDevice = async (): Promise<string> => {
-  const token = await createSession(db, me.id, { device: "Android phone" });
-  const [row] = await db
-    .select()
-    .from(sessions)
-    .where(eq(sessions.tokenHash, hashSecret(token)));
-  return row?.id ?? "";
+const oldToken: Headers = {
+  authorization: "Bearer planner_from-before",
+  cookie: "planner_session=from-before",
 };
+/** Requests that do not come from the planner page. */
+const strangers: Headers[] = [
+  {},
+  oldToken,
+  { origin: "https://evil.example" },
+  { origin: "null" },
+  { ...page, "sec-fetch-site": "cross-site" },
+  { ...page, "sec-fetch-site": "same-site" },
+];
 
-test("auth.DEVICE.1: a phone stays signed in while it is used, and is listed once", async () => {
-  const request = (method: string, path: string, cookie = "", body?: object) =>
-    app.request(
-      path,
-      {
-        method,
-        headers: {
-          host: HOST,
-          cookie,
-          "user-agent": "Mozilla/5.0 (Linux; Android 10; K) Chrome/140 Mobile",
-          "content-type": "application/json",
-        },
-        ...(body && { body: JSON.stringify(body) }),
-      },
-      { fromNetwork: true },
-    );
-  const signIn = async (old?: string) => {
-    const made = (await send("POST", "/api/devices")).body.address as string;
-    expect(made).toMatch(/^http:\/\/192\.168\.1\.5:4317\/sign-in#\w{10}$/);
-    const token = made.split("#")[1];
-    const answer = await request("POST", "/api/sign-in", old, { token });
-    return answer.headers.get("set-cookie")?.split(";")[0] ?? "";
-  };
-  const list = async (from: string) => {
-    const answer = await request("GET", "/api/devices", from);
-    return (await answer.json()) as DeviceList;
-  };
-  await db.delete(sessions).where(isNotNull(sessions.device));
-  const phone = await signIn(await signIn());
-  expect(await list(phone)).toMatchObject({
-    devices: [{ name: "Android phone, Chrome", current: true }],
-    canAdd: false,
-    onThisComputer: false,
-  });
-
-  // Close to the end of its 30 days, one more use moves the end.
-  const mine = eq(sessions.tokenHash, hashSecret(phone.split("=")[1] ?? ""));
-  const day = 24 * 60 * 60 * 1000;
-  await db
-    .update(sessions)
-    .set({
-      expiresAt: new Date(Date.now() + day),
-      lastUsedAt: new Date(Date.now() - 29 * day),
-    })
-    .where(mine);
-  const used = await request("GET", "/api/projects", phone);
-  expect(used.headers.get("set-cookie")).toContain(phone);
-  const [after] = await db.select().from(sessions).where(mine);
-  expect(after?.expiresAt.getTime()).toBeGreaterThan(Date.now() + 29 * day);
-  const again = await request("GET", "/api/projects", phone);
-  expect(again.headers.get("set-cookie")).toBeNull();
-
-  const id = (await list(phone)).devices[0]?.id;
-  const address = async () =>
-    (await send("POST", "/api/devices")).body.address as string;
-  const known = await address();
-  expect(await address()).toBe(known);
-  expect((await send("DELETE", `/api/devices/${id}`)).status).toBe(200);
-  // auth.DEVICE.2: the removed phone may still know the old address.
-  expect(await address()).not.toBe(known);
-  const back = { token: known.split("#")[1] };
-  expect((await request("POST", "/api/sign-in", phone, back)).status).toBe(401);
-  expect((await request("GET", "/api/projects", phone)).status).toBe(401);
-  expect((await send("DELETE", `/api/devices/${id}`)).status).toBe(404);
-});
-
-test("auth.DEVICE.1: a phone from before the list appears when it is used", async () => {
-  const old = `planner_session=${await createSession(db, me.id)}`;
-  const names = async () =>
-    ((await send("GET", "/api/devices")).body as DeviceList).devices.map(
-      ({ name }) => name,
-    );
-  await send("GET", "/api/projects", undefined, { cookie: old });
-  expect(await names()).not.toContain("iPhone, Safari");
-  await app.request(
-    "/api/projects",
-    {
-      headers: {
-        host: HOST,
-        cookie: old,
-        "user-agent": "Mozilla/5.0 (iPhone) Version/19.0 Safari/604.1",
-      },
-    },
-    { fromNetwork: true },
-  );
-  expect(await names()).toContain("iPhone, Safari");
-});
-
-test("auth.DEVICE.1: agents cannot see devices, and odd browsers get a plain name", async () => {
-  const { token } = await newToken();
-  const headers = { authorization: `Bearer ${token}` };
-  for (const method of ["GET", "POST"]) {
-    const answer = await send(method, "/api/devices", undefined, headers);
-    expect(answer.status).toBe(403);
-  }
-  expect(deviceName("<b>curl</b>")).toBe("Unknown device");
-  expect(deviceName("Mozilla/5.0 (Windows NT 10.0) Chrome/140 Edg/140")).toBe(
-    "Windows computer, Edge",
-  );
-});
-
-test("auth.PERSON.1: a link signs in once, with a cookie scripts cannot read", async () => {
-  const token = await newLink();
-  const use = () => send("POST", "/api/sign-in", { token }, {});
-  const first = await use();
-  expect(first.status).toBe(200);
-  for (const part of ["HttpOnly", "SameSite=Strict", "Path=/"]) {
-    expect(first.cookie).toContain(part);
-  }
-  // Safari refuses a Secure cookie that comes over HTTP.
-  expect(first.cookie).not.toContain("Secure");
-  const overHttps = await app.request("https://planner.test/api/sign-in", {
-    method: "POST",
-    headers: { host: HOST, "content-type": "application/json" },
-    body: JSON.stringify({ token: await newLink() }),
-  });
-  expect(overHttps.headers.get("set-cookie")).toContain("Secure");
-  const mine = first.cookie?.split(";")[0] ?? "";
-  const get = (headers: Headers) =>
-    send("GET", "/api/projects", undefined, headers);
-  expect((await get({ cookie: mine })).status).toBe(200);
-
-  const second = await use();
-  expect(second.status).toBe(401);
-  expect(second.cookie).toBeNull();
-  expect((await get({ cookie: `${mine}x` })).status).toBe(401);
-  await db
-    .update(sessions)
-    .set({ expiresAt: new Date(0) })
-    .where(eq(sessions.tokenHash, hashSecret(mine.split("=")[1] ?? "")));
-  expect((await get({ cookie: mine })).status).toBe(401);
-});
-
-test("auth.PERSON.1: every route but the way in needs the cookie", async () => {
-  const id = crypto.randomUUID();
-  const open = ["GET /api/health", "POST /api/sign-in"];
+test("agent.LOCAL.3: only the planner page can change something as the person", async () => {
+  const { plan } = await setUp();
+  const before = await db.select().from(auditEvents);
   const routes = app.routes.filter(
     ({ method, path }) =>
-      method !== "ALL" && !open.includes(`${method} ${path}`),
+      !["GET", "ALL"].includes(method) && !path.startsWith("/api/local/"),
   );
   expect(routes.length).toBeGreaterThan(20);
   for (const { method, path } of routes) {
-    const refused = await send(method, path.replace(":id", id), undefined, {});
-    const expected = path.startsWith("/api/local/") ? 403 : 401;
-    expect(`${path} ${refused.status}`).toBe(`${path} ${expected}`);
+    for (const headers of strangers) {
+      const to = path.replace(":id", plan);
+      const refused = await send(method, to, { name: "X" }, headers);
+      expect([path, refused.status]).toEqual([path, 403]);
+    }
+  }
+  expect(await db.select().from(auditEvents)).toHaveLength(before.length);
+});
+
+test("agent.LOCAL.3: the planner's own programs need the secret", async () => {
+  const id = crypto.randomUUID();
+  const routes = app.routes.filter(
+    ({ method, path }) => method !== "ALL" && path.startsWith("/api/local/"),
+  );
+  expect(routes.length).toBeGreaterThan(5);
+  for (const { method, path } of routes) {
+    for (const headers of [page, oldToken, { "x-planner-secret": "wrong" }]) {
+      const to = path.replace(":id", id);
+      const refused = await send(method, to, undefined, headers);
+      expect([path, refused.status]).toEqual([path, 403]);
+    }
   }
 });
 
-test("auth.AGENT.1: only the hash is stored, and a revoked token stops at once", async () => {
-  const { id, token } = await newToken();
-  const headers = { authorization: `Bearer ${token}` };
-  const get = () => send("GET", "/api/projects", undefined, headers);
-  expect((await get()).status).toBe(200);
-  const stored = await db.select().from(agentTokens);
-  expect(JSON.stringify(stored)).not.toContain(token);
-  expect(JSON.stringify(await db.select().from(auditEvents))).not.toContain(
-    token,
-  );
-  const path = `/api/local/tokens/${id}/revoke`;
-  expect((await send("POST", path, undefined, local)).status).toBe(200);
-  expect((await get()).status).toBe(401);
-  const list = await send("GET", "/api/local/tokens", undefined, local);
-  expect(
-    list.body.find((item: { id: string }) => item.id === id).revokedAt,
-  ).not.toBeNull();
+test("agent.LOCAL.3: another website cannot show the planner page inside its own", async () => {
+  const { headers } = await send("GET", "/api/projects");
+  expect(headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
 });
 
-test("auth.AGENT.3: the list never holds a token, and agents cannot read it", async () => {
-  const { id, token } = (await send("POST", "/api/tokens", { name: "A" })).body;
-  const list = (await send("GET", "/api/tokens")).body;
-  expect(list).toContainEqual(expect.objectContaining({ id, name: "A" }));
-  expect(JSON.stringify(list)).not.toContain(token);
-  const headers = { authorization: `Bearer ${token}` };
-  const asked = await send("GET", "/api/tokens", undefined, headers);
-  expect(asked.status).toBe(403);
+test("agent.CONNECT.2: the planner tools only answer the planner's own programs", async () => {
+  const ask = (headers: Headers) =>
+    app.request("/mcp", {
+      method: "POST",
+      headers: {
+        host: HOST,
+        accept: "application/json, text/event-stream",
+        "content-type": "application/json",
+        ...headers,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    });
+  const before = await db.select().from(agents);
+  for (const headers of [
+    ...strangers,
+    page,
+    { "x-planner-secret": "wrong" },
+    { ...local, origin: "https://evil.example" },
+  ]) {
+    const refused = await ask(headers);
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).not.toContain("get_plan");
+  }
+  expect(await db.select().from(agents)).toHaveLength(before.length);
+  const answer = await ask(local);
+  expect(answer.status).toBe(200);
+  expect(await answer.text()).toContain("get_plan");
 });
 
-test("auth.AGENT.2: an agent cannot approve, even with a person's cookie", async () => {
-  const { plan, view } = await setUp();
+test("auth.AGENT.2, agent.CONNECT.3: an agent cannot approve or turn on the chat", async () => {
+  const { project, plan, view } = await setUp();
   const { version } = (await view()).draft;
   const revision = (
     await send("POST", `/api/plans/${plan}/revisions`, { version })
   ).body.id;
-  const { id, token } = await newToken();
-  const headers = { cookie, authorization: `Bearer ${token}` };
-  const path = `/api/revisions/${revision}/approvals`;
-  const refused = await send("POST", path, undefined, headers);
-  expect(refused.status).toBe(403);
-  expect(refused.body.code).toBe("forbidden");
-  expect(() =>
-    approveRevision(db, { kind: "agent", id }, signer, revision),
-  ).toThrow("Only a person");
+  const agent = await agentCalled(db, "Claude Code");
+  expect(agent.kind).toBe("agent");
+  expect(() => approveRevision(db, agent, signer, revision)).toThrow(
+    "Only a person",
+  );
+  expect(() => allowChat(db, agent, project, true)).toThrow("Only a person");
   expect((await view()).revisions[0]?.approvals).toEqual([]);
-
-  // No route here changes anything for an agent, now or when one is added.
-  for (const { method, path } of app.routes) {
-    if (["GET", "ALL"].includes(method) || /sign-in|local/.test(path)) continue;
-    const answer = await send(
-      method,
-      path.replace(":id", revision),
-      undefined,
-      headers,
-    );
-    expect(`${method} ${path} ${answer.status}`).toBe(`${method} ${path} 403`);
-  }
 });
 
 test("auth.LOCAL.1: a foreign Host or Origin is refused everywhere", async () => {
   const get = (headers: Headers, path = "/api/projects") =>
-    send("GET", path, undefined, { cookie, ...headers });
-  expect((await get({ origin: `http://${HOST}` })).status).toBe(200);
+    send("GET", path, undefined, headers);
+  expect((await get(page)).status).toBe(200);
+  // Following a link from another website only opens the page.
+  const link = { "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate" };
+  expect((await get(link)).status).toBe(200);
   for (const headers of [
     { host: "evil.example" },
     { host: "evil.example:4317" },
@@ -548,7 +422,8 @@ test("auth.LOCAL.1: a foreign Host or Origin is refused everywhere", async () =>
     { origin: "http://127.0.0.1:9999" },
     { origin: `https://${HOST}` },
     { origin: "null" },
-  ]) {
+    { "sec-fetch-site": "cross-site", "sec-fetch-mode": "no-cors" },
+  ] satisfies Headers[]) {
     expect((await get(headers)).status).toBe(403);
     expect((await get(headers, "/api/health")).status).toBe(403);
   }
@@ -596,9 +471,6 @@ type SetUp = Awaited<ReturnType<typeof setUp>> & {
   term: string;
   suggestion: string;
   fingerprints: string[];
-  link: string;
-  token: string;
-  device: string;
 };
 /** One valid request for each route that changes something. */
 const writes: Record<
@@ -689,54 +561,15 @@ const writes: Record<
     path: ({ thread }) => `/api/threads/${thread}`,
     body: () => ({ resolved: true }),
   },
-  "POST /api/sign-in": {
-    action: "session.start",
-    path: () => "/api/sign-in",
-    body: ({ link }) => ({ token: link }),
-    headers: {},
-  },
-  "POST /api/local/sign-in-link": {
-    action: "session.link",
-    path: () => "/api/local/sign-in-link",
-    headers: local,
-  },
   "POST /api/local/projects": {
     action: "project.create",
     path: () => "/api/local/projects",
     body: () => ({ name: "Cloned", id: crypto.randomUUID() }),
     headers: local,
   },
-  "POST /api/local/tokens": {
-    action: "token.create",
-    path: () => "/api/local/tokens",
-    body: () => ({ name: "Claude Code" }),
-    headers: local,
-  },
-  "POST /api/local/tokens/:id/revoke": {
-    action: "token.revoke",
-    path: ({ token }) => `/api/local/tokens/${token}/revoke`,
-    headers: local,
-  },
   "DELETE /api/projects/:id": {
     action: "project.delete",
     path: ({ project }) => `/api/projects/${project}`,
-  },
-  "POST /api/tokens": {
-    action: "token.create",
-    path: () => "/api/tokens",
-    body: () => ({ name: "Claude Code" }),
-  },
-  "POST /api/devices": {
-    action: "session.link",
-    path: () => "/api/devices",
-  },
-  "DELETE /api/devices/:id": {
-    action: "session.end",
-    path: ({ device }) => `/api/devices/${device}`,
-  },
-  "DELETE /api/tokens/:id": {
-    action: "token.revoke",
-    path: ({ token }) => `/api/tokens/${token}`,
   },
   "POST /api/projects/:id/glossary": {
     action: "glossary.add",
@@ -816,10 +649,9 @@ describe("server.STORE.3: every write route records one event", () => {
     }
     if (route.endsWith("/answer")) await allowChat(db, me, at.project, true);
     const trace = await tracePlan(db, at.plan);
-    const token = (await newToken()).id;
     const suggested = await suggestTerm(
       db,
-      { kind: "agent", id: token },
+      await agentCalled(db, "Claude Code"),
       at.project,
       { term: "Topic", meaning: "A stream.", otherNames: [] },
     );
@@ -829,11 +661,8 @@ describe("server.STORE.3: every write route records one event", () => {
       revision,
       thread: started.body.id,
       term: added.body.id,
-      link: await newLink(),
       suggestion: suggested.id,
       fingerprints: trace.steps[STEP]?.fingerprints ?? [],
-      token,
-      device: await newDevice(),
     };
 
     const before = await db.select().from(auditEvents);

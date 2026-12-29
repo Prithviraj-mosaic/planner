@@ -5,14 +5,13 @@ import type {
   TermSuggestion,
 } from "@planner/schema";
 import { nameKey } from "@planner/schema";
-import { asc, desc, eq, sql } from "drizzle-orm";
-import { type Actor, change, toEvent } from "./audit.ts";
+import { asc, eq, sql } from "drizzle-orm";
+import { type Actor, change, listEvents } from "./audit.ts";
 import type { Database } from "./database.ts";
 import { conflict, notFound } from "./problem.ts";
 import { getProject } from "./projects.ts";
 import {
-  agentTokens,
-  auditEvents,
+  agents,
   glossaryNames,
   glossarySuggestions,
   glossaryTerms,
@@ -155,13 +154,9 @@ export async function termHistory(
   db: Database,
   id: string,
 ): Promise<AuditEvent[]> {
-  const rows = await db
-    .select()
-    .from(auditEvents)
-    .where(eq(auditEvents.subjectId, id))
-    .orderBy(desc(auditEvents.position));
-  if (!rows[0]?.action.startsWith("glossary.")) throw notFound("term");
-  return rows.map(toEvent);
+  const events = await listEvents(db, { subjectId: id });
+  if (!events[0]?.action.startsWith("glossary.")) throw notFound("term");
+  return events;
 }
 
 const suggestion = {
@@ -169,7 +164,7 @@ const suggestion = {
   term: glossarySuggestions.term,
   meaning: glossarySuggestions.meaning,
   otherNames: glossarySuggestions.otherNames,
-  suggestedBy: agentTokens.name,
+  suggestedBy: agents.name,
 };
 
 // glossary.AGENT.1
@@ -182,7 +177,7 @@ export async function listSuggestions(
   return db
     .select(suggestion)
     .from(glossarySuggestions)
-    .innerJoin(agentTokens, eq(agentTokens.id, glossarySuggestions.agentId))
+    .innerJoin(agents, eq(agents.id, glossarySuggestions.agentId))
     .where(eq(glossarySuggestions.projectId, projectId))
     .orderBy(asc(glossarySuggestions.createdAt));
 }

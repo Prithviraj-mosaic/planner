@@ -12,7 +12,7 @@ import example from "../../../examples/notifications.json" with {
   type: "json",
 };
 import { type Planner, serveAgent } from "./agentConnection.ts";
-import { createAgentToken } from "./agentTokens.ts";
+import { agentCalled } from "./agents.ts";
 import { createApp } from "./app.ts";
 import { type Actor, listEvents } from "./audit.ts";
 import { allowChat, formText } from "./chat.ts";
@@ -62,9 +62,8 @@ beforeAll(async () => {
   });
   const { port } = server.address() as AddressInfo;
   hosts.push(`127.0.0.1:${port}`);
-  const { id, token } = await createAgentToken(db, me, "Claude Code");
-  agent = { kind: "agent", id };
-  planner = { url: `http://127.0.0.1:${port}`, token, secret };
+  agent = await agentCalled(db, "Claude Code");
+  planner = { url: `http://127.0.0.1:${port}`, secret };
   closing.push(
     () => server.close(),
     opened.close,
@@ -172,7 +171,7 @@ for (const modern of [false, true]) {
     expect((await view()).revisions[0]?.approvals).toMatchObject([
       { approver: "You", chatTool: "Claude Code" },
     ]);
-    const [event] = await listEvents(db, projectId);
+    const [event] = await listEvents(db, { projectId });
     expect(event).toMatchObject({
       action: "revision.approve",
       actor: me,
@@ -195,27 +194,31 @@ test("agent.CHAT.1: only the answer in the form counts, not what the agent sends
   expect(await approved()).toBe(false);
 });
 
-test("agent.CHAT.2: it is off at first, and an agent can neither turn it on nor approve", async () => {
+test("agent.CHAT.2, agent.CONNECT.3: it is off at first, and no tool turns it on or approves", async () => {
   const { projectId, planId, view, approved } = await setUp({ allowed: false });
-  const { call, forms } = await codingTool(() => approve);
+  const { client, call, forms } = await codingTool(() => approve);
   expect(await call("approve_in_chat", { planId })).toContain("turned off");
   expect(forms).toEqual([]);
+  const { tools } = await client.listTools();
+  for (const { name } of tools) {
+    if (name === "approve_in_chat") continue;
+    await call(name, { planId, projectId, allowed: true, answer: "Approve" });
+  }
 
   const revision = (await view()).revisions[0]?.id;
+  // A request without the secret, and not from the planner page.
   const send = async (method: string, path: string, body: object) =>
     (
       await fetch(planner.url + path, {
         method,
-        headers: {
-          authorization: `Bearer ${planner.token}`,
-          "content-type": "application/json",
-        },
+        headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       })
     ).status;
   const turnOn = `/api/projects/${projectId}/chat`;
   expect(await send("PUT", turnOn, { allowed: true })).toBe(403);
   expect(() => allowChat(db, agent, projectId, true)).toThrow("Only a person");
+  expect(await call("approve_in_chat", { planId })).toContain("turned off");
   await allowChat(db, me, projectId, true);
   const yes = { answer: "approve", tool: "x" };
   const answer = `/api/local/revisions/${revision}/answer`;
