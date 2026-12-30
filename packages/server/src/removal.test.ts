@@ -145,6 +145,8 @@ test("project.REMOVE.1: a deleted project is hidden, and comes back with its ID"
   const answer = await mayEdit(db, { projectId, branch: "b" }, "c");
   expect(answer).toMatchObject({ allowed: false });
   expect(answer.reason).toContain("was deleted");
+  // agent.GUARD.3: every coding tool shows this.
+  expect(answer.reason).not.toMatch(/claude|\.mcp/i);
 
   // What "planner init" asks for when the project is not in the list.
   const back = await createProject(db, me, "Folder name", projectId);

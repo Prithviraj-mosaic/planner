@@ -89,11 +89,12 @@ export function declarePatch(
   });
 }
 
-// agent.HOOK.1
+// agent.HOOK.1, agent.GUARD.3
 /**
  * Says whether code may be edited on a branch. The newest plan or patch there
  * counts. A patch from before the last commit is over, so the one before it
- * counts again.
+ * counts again. Every coding tool shows these reasons, so they name no file or
+ * command that only one of them has.
  */
 export async function mayEdit(
   db: Database,
@@ -107,7 +108,7 @@ export async function mayEdit(
     .where(eq(projects.id, projectId));
   if (project?.deletedAt) {
     return no(
-      `The project of this repository was deleted in ${PRODUCT_NAME}. Stop and tell the person. They can bring it back by running "${PRODUCT_NAME} init" here, or stop using ${PRODUCT_NAME} by removing its hook from .claude/settings.local.json.`,
+      `The project of this repository was deleted in ${PRODUCT_NAME}. Stop and tell the person. They can bring it back by running "${PRODUCT_NAME} init" here, or stop using ${PRODUCT_NAME} by removing its hook from the settings of their coding tool.`,
     );
   }
   const rows = await db

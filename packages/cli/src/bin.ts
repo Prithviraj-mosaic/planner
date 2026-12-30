@@ -7,6 +7,8 @@ import { AlreadyRunning, DEFAULT_PORT, dataFolder } from "@planner/server";
 import { Command, InvalidArgumentError } from "commander";
 import type { BackupOptions } from "./backup.ts";
 import type { CheckCommand } from "./check.ts";
+import type { InitOptions } from "./init.ts";
+import type { ToolId } from "./tools.ts";
 
 const webFolder = fileURLToPath(new URL("../../web/dist", import.meta.url));
 
@@ -71,14 +73,43 @@ program
     }
   });
 
-// agent.INIT.1
+const TOOLS: ToolId[] = ["claude", "codex", "opencode", "other"];
+
+function toTools(value: string): ToolId[] {
+  const names = value.split(",").map((name) => name.trim().toLowerCase());
+  const known = TOOLS.filter((tool) => names.includes(tool));
+  if (names.some((name) => !TOOLS.includes(name as ToolId))) {
+    throw new InvalidArgumentError(`Use one or more of: ${TOOLS.join(",")}`);
+  }
+  return known;
+}
+
+// agent.INIT.1, agent.TOOLS.1
 program
   .command("init [folder]")
-  .description("Connect a Git repository to a project and to Claude Code.")
+  .description("Connect a Git repository to a project and to coding tools.")
   .option("--project <name>", "use this project instead of making one")
-  .action(async (folder = ".", options: { project?: string }) => {
+  .option(
+    "--for <tools>",
+    `the coding tools to set up, such as claude,codex (${TOOLS.join(", ")})`,
+    toTools,
+    ["claude"],
+  )
+  .option("--commit-check", "also refuse commits without an approved plan")
+  .action(async (folder = ".", options: InitOptions) => {
     const { init } = await import("./init.ts");
-    for (const line of await init(folder, options.project)) console.log(line);
+    for (const line of await init(folder, options)) console.log(line);
+  });
+
+// agent.DOCTOR.1
+program
+  .command("doctor [folder]")
+  .description("Say what is set up for each coding tool, and how to fix it.")
+  .action(async (folder = ".") => {
+    const { doctor } = await import("./doctor.ts");
+    const { healthy, said } = await doctor(folder);
+    for (const line of said) console.log(line);
+    if (!healthy) process.exitCode = 1;
   });
 
 // backup.DATA.1
@@ -125,16 +156,41 @@ program
 
 const hook = program
   .command("hook")
-  .description("What Claude Code runs on its own.");
+  .description("What coding tools and Git run on their own.");
 
 // agent.HOOK.1
 hook
   .command("pre-edit")
-  .description("Decide on an edit, given as JSON on standard input.")
+  .description("Decide on an edit by Claude Code, given on standard input.")
   .action(async () => {
     const { preEdit } = await import("./hook.ts");
     const answer = await preEdit(await text(process.stdin));
     if (answer) console.log(JSON.stringify(answer));
+  });
+hook
+  .command("codex")
+  .description("Decide on a patch by Codex, given on standard input.")
+  .action(async () => {
+    const { beforePatch } = await import("./codex.ts");
+    const answer = await beforePatch(await text(process.stdin));
+    if (answer) console.log(answer);
+  });
+hook
+  .command("opencode")
+  .description("Decide on an edit by OpenCode, given on standard input.")
+  .action(async () => {
+    const { beforeTool } = await import("./opencode.ts");
+    console.log(JSON.stringify(await beforeTool(await text(process.stdin))));
+  });
+hook
+  .command("commit")
+  .description("Decide on a commit in this folder.")
+  .action(async () => {
+    const { beforeCommit } = await import("./commit.ts");
+    const reason = await beforeCommit(process.cwd());
+    if (!reason) return;
+    console.error(reason);
+    process.exitCode = 1;
   });
 
 try {
