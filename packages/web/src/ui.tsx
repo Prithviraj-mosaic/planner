@@ -139,15 +139,19 @@ export function Choice({ label, value, options, onChange }: ChoiceProps) {
 /** A link inside the app. The browser's own link features still work. */
 export function Link({
   to,
+  replace,
   ...props
-}: { to: string } & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, "href">) {
+}: { to: string; replace?: boolean } & Omit<
+  AnchorHTMLAttributes<HTMLAnchorElement>,
+  "href"
+>) {
   return (
     <a
       href={to}
       onClick={(event) => {
         if (event.ctrlKey || event.metaKey || event.shiftKey) return;
         event.preventDefault();
-        goTo(to);
+        goTo(to, replace);
       }}
       {...props}
     />

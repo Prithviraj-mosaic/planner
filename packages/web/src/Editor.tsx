@@ -11,6 +11,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useReactFlow } from "@xyflow/react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ApiError, api, messageOf } from "./api.ts";
+import { approvedBy } from "./approvedBy.ts";
 import { CanvasTools } from "./canvas/CanvasTools.tsx";
 import { autoLayout, NODE_HEIGHT, NODE_WIDTH } from "./canvas/layout.ts";
 import { fitOptions, PlanCanvas } from "./canvas/PlanCanvas.tsx";
@@ -39,6 +40,12 @@ import { useNarrow } from "./narrow.ts";
 import { newId } from "./newId.ts";
 import { Outline } from "./outline/Outline.tsx";
 import { download } from "./planFiles.ts";
+import {
+  changesPath,
+  goTo as openPage,
+  planPath,
+  useVersions,
+} from "./route.ts";
 import { SidePanel, usePanel } from "./SidePanel.tsx";
 import { type SideTab, SideTabs } from "./SideTabs.tsx";
 import { ShortcutList } from "./shortcuts/ShortcutList.tsx";
@@ -79,12 +86,7 @@ function revisionLabel({ revisions, changed, threads }: PlanView): string {
   if (requestedChanges(threads, newest.id)) {
     return `Revision ${newest.number}, changes requested`;
   }
-  // agent.CHAT.8
-  const by = newest.approvals
-    .map(({ approver, chatTool }) =>
-      chatTool ? `${approver} in the chat (${chatTool})` : approver,
-    )
-    .join(", ");
+  const by = approvedBy(newest);
   return `Revision ${newest.number}, ${by ? `approved by ${by}` : "not approved"}`;
 }
 
@@ -114,13 +116,27 @@ export function Editor({ view, onReload }: EditorProps) {
   );
   const saving = useSyncExternalStore(saver.subscribe, () => saver.status);
   const [problem, setProblem] = useState<string | null>(null);
-  const [mode, setMode] = useState<"graph" | "text" | "compare">("graph");
+  const versions = useVersions();
+  const [drawing, setDrawing] = useState<"graph" | "text">("graph");
+  const mode = versions ? "compare" : drawing;
+  function setMode(next: typeof mode) {
+    if (next !== "compare") {
+      setDrawing(next);
+      if (versions) openPage(planPath(planId));
+    } else if (newest) {
+      // Right after an edit, the server has not said yet that it differs.
+      const waiting =
+        saver.status !== "saved" ||
+        queries.isFetching({ queryKey: ["plan", planId] }) > 0;
+      const to = view.changed || waiting ? "draft" : String(newest.number);
+      openPage(changesPath(planId, { to, from: null }));
+    }
+  }
   const [tab, setTab] = useState<SideTab>("details");
   const [openedTerm, setOpenedTerm] = useState<{ id: string } | null>(null);
   const narrow = useNarrow();
   const [outlineOpen, setOutlineOpen] = usePanel("outline");
   const [sideOpen, setSideOpen] = usePanel("details");
-  const canCompare = view.revisions.length > (view.changed ? 0 : 1);
   const projectId = view.project.id;
   const { data: terms = NO_TERMS } = useQuery({
     queryKey: ["glossary", projectId],
@@ -358,9 +374,9 @@ export function Editor({ view, onReload }: EditorProps) {
     openCode:
       onGraph && selected?.kind === "step" && (() => openCode(selected.id)),
     text: () => setMode(mode === "text" ? "graph" : "text"),
+    // history.OPEN.3
     compare:
-      (mode === "compare" || canCompare) &&
-      (() => setMode(mode === "compare" ? "graph" : "compare")),
+      newest && (() => setMode(mode === "compare" ? "graph" : "compare")),
     export: exportPlan,
     list: () => setListing(true),
   });
@@ -397,12 +413,8 @@ export function Editor({ view, onReload }: EditorProps) {
                 Show text
               </MenuItem>
             )}
-            {mode !== "compare" && view.revisions.length > 0 && (
-              <MenuItem
-                shortcut="compare"
-                disabled={!canCompare}
-                onClick={() => setMode("compare")}
-              >
+            {mode !== "compare" && newest && (
+              <MenuItem shortcut="compare" onClick={() => setMode("compare")}>
                 Compare
               </MenuItem>
             )}
@@ -530,9 +542,11 @@ export function Editor({ view, onReload }: EditorProps) {
           </Button>
         </section>
       )}
-      {mode === "compare" ? (
+      {versions ? (
         <GlossaryProvider terms={terms}>
           <Compare
+            planId={planId}
+            chosen={versions}
             revisions={view.revisions}
             draft={view.changed ? plan : null}
           />

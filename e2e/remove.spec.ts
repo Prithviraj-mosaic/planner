@@ -39,7 +39,8 @@ test("plan.REMOVE.1, canvas.HOME.1: the example is deleted, or archived and rest
   await expect(project.getByRole("link")).toHaveCount(0);
   await project.getByText("Archived (1)").click();
   await button("Restore").click();
-  await expect(project.getByRole("link")).toContainText("Revision 1");
+  await expect(project.getByRole("link")).toHaveCount(2);
+  await expect(project.getByText("Revision 1")).toBeVisible();
   await expect(project.getByText("Archived (1)")).toHaveCount(0);
 });
 

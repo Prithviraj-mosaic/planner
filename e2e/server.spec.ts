@@ -67,7 +67,7 @@ test("server.API.1: a plan is created, submitted, edited and put back", async ({
   await expect(page.getByText(/^Revision 1/)).toBeVisible();
 
   await page.getByRole("link", { name: "All plans" }).click();
-  await expect(project.getByRole("link")).toContainText("Revision 1");
+  await expect(project.getByText("Revision 1")).toBeVisible();
 });
 
 test("server.API.1: an edit made just before leaving is saved", async ({

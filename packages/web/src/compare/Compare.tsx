@@ -1,178 +1,109 @@
-import {
-  diffPlans,
-  type ItemChange,
-  mergePlans,
-  type Plan,
-  type RevisionSummary,
-} from "@planner/schema";
-import { useQuery } from "@tanstack/react-query";
+import type { Plan, RevisionSummary } from "@planner/schema";
+import { useQueries } from "@tanstack/react-query";
 import { ReactFlowProvider } from "@xyflow/react";
-import { useMemo, useState } from "react";
 import { api, messageOf } from "../api.ts";
-import { ChangeLabel } from "../canvas/changes.tsx";
-import { PlanCanvas } from "../canvas/PlanCanvas.tsx";
-import type { Target } from "../target.ts";
-import { Choice } from "../ui.tsx";
+import { changesPath, goTo, planPath, type Versions } from "../route.ts";
+import { Choice, Link } from "../ui.tsx";
+import { Differences } from "./Differences.tsx";
+import { RevisionList, type Version } from "./RevisionList.tsx";
 
 const DRAFT = "draft";
+/** Stands for what was there before the first revision. */
+const NOTHING = "0";
 
 type CompareProps = {
+  planId: string;
   /** Newest first. */
   revisions: RevisionSummary[];
   /** The draft, when it differs from the newest revision. */
   draft: Plan | null;
+  /** What the address asks for. */
+  chosen: Versions;
 };
 
-function useRevision(id: string) {
-  return useQuery({
-    queryKey: ["revision", id],
-    queryFn: () => api.revision(id),
-    enabled: id !== DRAFT,
-    staleTime: Number.POSITIVE_INFINITY, // Revisions never change.
+// history.LIST.1, history.LIST.3
+/** Every version, newest first. The content of a revision never changes. */
+function useAllVersions(revisions: RevisionSummary[], draft: Plan | null) {
+  const answers = useQueries({
+    queries: revisions.map(({ id }) => ({
+      queryKey: ["revision", id],
+      queryFn: () => api.revision(id),
+      staleTime: Number.POSITIVE_INFINITY,
+    })),
   });
+  const versions: Version[] = revisions.map((revision, index) => ({
+    name: String(revision.number),
+    label: `Revision ${revision.number}`,
+    revision,
+    plan: answers[index]?.data?.plan,
+    error: answers[index]?.error,
+  }));
+  if (draft) versions.unshift({ name: DRAFT, label: "Draft", plan: draft });
+  return versions;
 }
 
 // approve.DIFF.1
-/** Two versions of a plan, drawn as one with the differences marked. */
-export function Compare({ revisions, draft }: CompareProps) {
-  const versions = [
-    ...(draft ? [{ value: DRAFT, label: "Draft" }] : []),
-    ...revisions.map(({ id, number }) => ({
-      value: id,
-      label: `Revision ${number}`,
-    })),
-  ];
-  const [newer, setNewer] = useState(versions[0]?.value ?? DRAFT);
-  const [older, setOlder] = useState(versions[1]?.value ?? DRAFT);
-  const before = useRevision(older);
-  const after = useRevision(newer);
-  const oldPlan = older === DRAFT ? draft : before.data?.plan;
-  const newPlan = newer === DRAFT ? draft : after.data?.plan;
-  const error = before.error ?? after.error;
+/** The history of a plan, and two of its versions drawn as one. */
+export function Compare({ planId, revisions, draft, chosen }: CompareProps) {
+  const versions = useAllVersions(revisions, draft);
+  // A draft that was just submitted is the newest revision now.
+  const find = (name: string) =>
+    versions.find((one) => one.name === name) ??
+    (name === DRAFT ? versions[0] : undefined);
+  const to = find(chosen.to);
+  const before = to && versions[versions.indexOf(to) + 1];
+  const fromName = chosen.from ?? before?.name ?? NOTHING;
+  const from = find(fromName);
 
+  // history.OPEN.2
+  if (!to || (!from && fromName !== NOTHING)) {
+    const missing = to ? fromName : chosen.to;
+    return (
+      <main className="space-y-3 p-8">
+        <p role="alert">This plan has no revision "{missing}".</p>
+        <Link to={planPath(planId)} className="underline">
+          Open the plan
+        </Link>
+      </main>
+    );
+  }
+
+  const choose = (next: Versions) => goTo(changesPath(planId, next), true);
+  const options = versions.map(({ name, label }) => ({ value: name, label }));
+  const error = to.error ?? from?.error;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {/* history.LIST.4 */}
       <div className="flex gap-4 border-b border-line px-4 py-2">
         <Choice
           label="From"
-          value={older}
-          options={versions}
-          onChange={setOlder}
+          value={from?.name ?? NOTHING}
+          options={[...options, { value: NOTHING, label: "Nothing" }]}
+          onChange={(name) => choose({ to: to.name, from: name })}
         />
         <Choice
           label="To"
-          value={newer}
-          options={versions}
-          onChange={setNewer}
+          value={to.name}
+          options={options}
+          onChange={(name) => choose({ to: name, from: from?.name ?? NOTHING })}
         />
       </div>
-      {error && (
-        <p role="alert" className="p-4">
-          {messageOf(error)}
-        </p>
-      )}
-      {oldPlan && newPlan && (
-        <ReactFlowProvider key={`${older} ${newer}`}>
-          <Differences before={oldPlan} after={newPlan} />
-        </ReactFlowProvider>
-      )}
-    </div>
-  );
-}
-
-const nothing = () => {};
-
-function Differences({ before, after }: { before: Plan; after: Plan }) {
-  const changes = useMemo(() => diffPlans(before, after), [before, after]);
-  const merged = useMemo(() => mergePlans(before, after), [before, after]);
-  const [selected, setSelected] = useState<Target | null>(null);
-  const [focus, setFocus] = useState<Target | null>(null);
-  return (
-    <div className="flex min-h-0 flex-1 max-md:flex-col">
-      <main className="min-h-0 min-w-0 flex-1">
-        <PlanCanvas
-          plan={merged}
-          threads={[]}
-          selected={selected}
-          onSelect={setSelected}
-          focus={focus}
-          onMove={nothing}
-          onConnect={nothing}
-          canConnect={() => false}
-          changes={changes}
-        />
-      </main>
-      <aside
-        aria-label="Changes"
-        className="w-96 shrink-0 space-y-4 overflow-y-auto border-l border-line p-4 max-md:h-1/2 max-md:w-full max-md:border-t max-md:border-l-0"
-      >
-        <h2 className="font-semibold">
-          {changes.length === 1 ? "1 change" : `${changes.length} changes`}
-        </h2>
-        {changes.length === 0 && (
-          <p className="text-sm text-muted">Both versions say the same.</p>
-        )}
-        <ul className="space-y-4">
-          {changes.map((item) => (
-            <li key={`${item.kind}:${item.id}`} className="space-y-1 text-sm">
-              <OneChange
-                item={item}
-                onShow={(target) => {
-                  setSelected(target);
-                  setFocus(target);
-                }}
-              />
-            </li>
-          ))}
-        </ul>
-      </aside>
-    </div>
-  );
-}
-
-const KINDS: Record<ItemChange["kind"], string> = {
-  plan: "Plan",
-  node: "Node",
-  link: "Link",
-  step: "Step",
-  decision: "Decision",
-};
-
-type OneChangeProps = { item: ItemChange; onShow: (target: Target) => void };
-
-function OneChange({ item, onShow }: OneChangeProps) {
-  const { kind, id, change, label, fields } = item;
-  const words = fields.some(({ after }) => after === label) ? null : label;
-  return (
-    <>
-      <div className="flex items-center gap-2">
-        <ChangeLabel change={change} />
-        <span className="text-muted">{KINDS[kind]}</span>
-        {kind === "step" && <span className="font-mono text-xs">{id}</span>}
-      </div>
-      {words &&
-        (kind === "plan" || kind === "decision" ? (
-          <p>{words}</p>
+      {/* history.PHONE.1: on a narrow screen the parts are below each other. */}
+      <div className="flex min-h-0 flex-1 max-md:flex-col">
+        <RevisionList planId={planId} versions={versions} chosen={to} />
+        {error ? (
+          <p role="alert" className="flex-1 p-4">
+            {messageOf(error)}
+          </p>
         ) : (
-          <button
-            type="button"
-            className="text-left underline"
-            onClick={() => onShow({ kind, id })}
-          >
-            {words}
-          </button>
-        ))}
-      {fields.map(({ name, before, after }) => (
-        <div key={name}>
-          <span className="block text-xs text-muted">{name}</span>
-          <del className="block whitespace-pre-wrap rounded bg-removed px-2 py-1 text-on-removed">
-            {before || "Empty"}
-          </del>
-          <ins className="mt-1 block whitespace-pre-wrap rounded bg-added px-2 py-1 text-on-added no-underline">
-            {after || "Empty"}
-          </ins>
-        </div>
-      ))}
-    </>
+          to.plan &&
+          (!from || from.plan) && (
+            <ReactFlowProvider key={`${fromName} ${to.name}`}>
+              <Differences before={from?.plan ?? null} after={to.plan} />
+            </ReactFlowProvider>
+          )
+        )}
+      </div>
+    </div>
   );
 }

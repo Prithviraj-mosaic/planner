@@ -9,7 +9,7 @@ import { type ChangeEvent, type FormEvent, useRef, useState } from "react";
 import { ApiError, api } from "../api.ts";
 import { Icon } from "../icons.tsx";
 import { readFile } from "../planFiles.ts";
-import { goTo, planPath } from "../route.ts";
+import { changesPath, goTo, planPath } from "../route.ts";
 import {
   Button,
   Field,
@@ -149,12 +149,25 @@ export function Project({ project, attempt, onProblem }: ProjectProps) {
                 <span className="mr-auto font-mono text-xs text-muted">
                   {plan.feature}
                 </span>
-                <span className="text-sm text-muted">
-                  {plan.revision === null
-                    ? "Not submitted yet"
-                    : `Revision ${plan.revision}`}
-                </span>
               </Link>
+              {/* history.OPEN.1 */}
+              {plan.revision === null ? (
+                <span className="shrink-0 text-sm text-muted">
+                  Not submitted yet
+                </span>
+              ) : (
+                <Link
+                  to={changesPath(plan.id, {
+                    to: String(plan.revision),
+                    from: null,
+                  })}
+                  aria-label={`Revision ${plan.revision} of ${plan.title}: what changed`}
+                  title="See what changed"
+                  className="shrink-0 py-3 text-sm text-muted underline decoration-dotted underline-offset-4 hover:text-ink"
+                >
+                  Revision {plan.revision}
+                </Link>
+              )}
               {/* icons.HOME.5: both are equally wide, so the labels line up. */}
               <IconButton
                 icon={plan.approved ? "archive" : "bin"}

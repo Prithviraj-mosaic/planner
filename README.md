@@ -94,8 +94,12 @@ the code must do. Each step has an ID, such as `orders.EMAIL.1`.
   tell Claude Code to read your comments. Reload the page to see its new version.
 - **To ask for a change to the whole plan**, press **Request changes**. The plan
   cannot be approved until there is a new version or you withdraw the request.
-- **To see what changed** between two versions, open the **⋯** menu and press
-  **Compare**. The menu also has the plan as text, the export and the theme.
+- **To see what changed** in a revision, press its number beside the plan in the
+  list of all plans, or press **C** in the plan. Every revision is listed with
+  its date, who approved it and how much it changed. **Next** goes through the
+  changes one by one, and **From** and **To** compare any two versions. This
+  shows changes of the plan, not of the code.
+- **To see the plan as text**, export it or choose a theme, open the **⋯** menu.
 - **To use the keyboard**, press **?** for the list of shortcuts. You can turn
   off the ones that are a single key there.
 - **To remove a plan**, press the back arrow to see all plans, then press the bin

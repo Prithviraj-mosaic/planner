@@ -1,0 +1,153 @@
+# Written by planner and signed. Changing it breaks the signature.
+format: planner-plan
+version: 1
+revision: 1
+contentHash: e9481856ffee1d279ef71fe89e91a7740533ffaca4f315181d7d4d1fcebb0bc9
+approvals:
+  - approver: 9b947bc0-5c33-4cc7-b021-6f225b848e7e
+    approvedAt: 2026-12-30T10:53:17.056Z
+    signature: uF2A+LKE/MWwnjHfWhhxorlKS1pNBRH7PbiJVyNbwJvjI05OpeGpLnXt5hQcvGzdM3Zh1PoXgLFM1LyQs4whAA==
+    key: 5e4cea3169ee81a9
+plan:
+  schemaVersion: 1
+  project: 0d1bec48-ed19-4570-b978-cf24793b334d
+  feature: history
+  title: See what changed in each revision
+  summary: A plan can already be compared with an earlier revision, but the view is hidden in a menu, lists every change in one long row and shows changed text twice in full. After this, a person sees the history of a plan at a glance, opens what one revision changed with a click, and reads the exact words that differ.
+  nodes:
+    - id: start-page
+      type: ui
+      title: Start page
+      description: Lists the plans of each project with the number of their newest revision, which becomes a link to what that revision changed.
+    - id: history-list
+      type: ui
+      title: History list
+      description: Lists every revision of a plan, newest first, with its date, who approved it, and how much it added, changed and removed. It is part of the Compare view.
+    - id: changes-list
+      type: ui
+      title: List of changes
+      description: Shows what differs between the two chosen versions, grouped by the part of the plan it belongs to. It can be filtered and stepped through.
+    - id: word-diff
+      type: other
+      title: Word comparison
+      description: Takes the old and the new text of one field and finds the words that were added and removed.
+    - id: changes-graph
+      type: ui
+      title: Graph with changes
+      description: The graph that Compare already draws, with added, changed and removed parts marked. It moves to the change that is chosen in the list.
+    - id: revisions
+      type: api
+      title: Saved revisions
+      description: The part of the planner server that already gives the full content of one revision. It does not change.
+  links:
+    - id: l1
+      from: start-page
+      to: history-list
+      label: opens at the newest revision
+    - id: l2
+      from: revisions
+      to: history-list
+      label: gives the content of each revision
+    - id: l3
+      from: history-list
+      to: changes-list
+      label: chooses the two versions
+    - id: l4
+      from: word-diff
+      to: changes-list
+      label: marks the words that differ
+    - id: l5
+      from: changes-list
+      to: changes-graph
+      label: moves to the chosen change
+  steps:
+    - id: history.LIST.1
+      nodeId: history-list
+      text: Compare lists every revision, newest first, with its date, who approved it or that nobody did, and how many things it added, changed and removed.
+      retired: false
+    - id: history.LIST.2
+      nodeId: history-list
+      text: Choosing a revision shows what changed since the revision before it. The first revision says that it is the first and shows everything as added.
+      retired: false
+    - id: history.LIST.3
+      nodeId: history-list
+      text: When the draft differs from the newest revision, it is at the top of the list and can be chosen like a revision.
+      retired: false
+    - id: history.LIST.4
+      nodeId: history-list
+      text: Any two versions can still be compared with the From and To lists.
+      retired: false
+    - id: history.LIST.5
+      nodeId: history-list
+      text: When a revision cannot be loaded, its row says so and the other rows still work.
+      retired: false
+    - id: history.OPEN.1
+      nodeId: start-page
+      text: The revision number of a plan on the start page is a link that opens Compare with that revision chosen, and the back button of the browser returns to the start page.
+      retired: false
+    - id: history.OPEN.2
+      nodeId: history-list
+      text: The address of the page names the chosen revision, so opening it again shows the same changes. A revision that does not exist gives a message and a way to the plan.
+      retired: false
+    - id: history.OPEN.3
+      nodeId: history-list
+      text: A plan with only one revision can also open Compare, from the menu and with the C key.
+      retired: false
+    - id: history.WORDS.1
+      nodeId: word-diff
+      text: A changed text is shown once, with the removed words struck through and the added words underlined, so the difference does not depend on color.
+      retired: false
+    - id: history.WORDS.2
+      nodeId: word-diff
+      text: When less than a third of the words stayed the same, the old and the new text are shown one after the other, as today.
+      retired: false
+    - id: history.GROUP.1
+      nodeId: changes-list
+      text: "Changes are grouped: first the plan itself, then each node with its steps, then links, and then decisions. Each group shows how many changes it has."
+      retired: false
+    - id: history.GROUP.2
+      nodeId: changes-list
+      text: Three buttons show or hide what was added, changed and removed, each with its count. When all are hidden, the list says so.
+      retired: false
+    - id: history.WALK.1
+      nodeId: changes-list
+      text: Previous and Next go through the changes that are shown, say which one of how many it is, and work with the keyboard.
+      retired: false
+    - id: history.WALK.2
+      nodeId: changes-graph
+      text: Going to a changed node, link or step moves the graph to it and marks it. For the plan itself and for decisions, which are not on the graph, only the list moves.
+      retired: false
+    - id: history.PHONE.1
+      nodeId: changes-list
+      text: At a width of 320 pixels every button of Compare can be reached and nothing is cut off at the side.
+      retired: false
+  decisions:
+    - id: extend-compare
+      choice: The existing Compare view is extended instead of adding a second view.
+      reason: It already finds the differences and draws them on the graph. Two views for the same question would confuse people.
+      rejected:
+        - option: A separate History page
+          why: A person would have to learn when to use which one.
+    - id: plan-not-code
+      choice: This shows what changed in the plan, not in the code.
+      reason: The planner keeps plans and does not keep code. Which commits belong to which revision is not recorded today.
+      rejected:
+        - option: Show the code changed for each step
+          why: It needs Git history on the server and a rule that ties commits to steps, which is a larger feature of its own.
+    - id: count-in-browser
+      choice: The browser reads each revision and counts its changes. The server and the stored data do not change.
+      reason: A revision never changes, so it is read once and kept while the page is open. Plans have had at most four revisions so far.
+      rejected:
+        - option: Count on the server and store the result
+          why: It needs a new column and a data update for a number that is quick to work out.
+    - id: own-word-diff
+      choice: The word comparison is written in this project, without a new package.
+      reason: It is a small, well-known method, and the texts are short.
+      rejected:
+        - option: Add a package for text differences
+          why: A new dependency outside the agreed list for one function.
+    - id: after-icons
+      choice: This is built after the plan Icons on the start page.
+      reason: Both change the rows of the start page. One after the other avoids clashes.
+      rejected: []
+  layout: {}
