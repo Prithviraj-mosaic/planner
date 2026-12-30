@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Icon } from "../icons.tsx";
 import { Button } from "../ui.tsx";
 
 type CanvasToolsProps = {
@@ -8,18 +8,6 @@ type CanvasToolsProps = {
   onUndo: (() => void) | undefined;
   onRedo: (() => void) | undefined;
 };
-
-const Icon = ({ children }: { children: ReactNode }) => (
-  <svg
-    viewBox="0 0 24 24"
-    className="size-5 shrink-0 fill-none stroke-current stroke-2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    {children}
-  </svg>
-);
 
 const iconClass = "flex size-9 items-center justify-center px-0!";
 
@@ -44,9 +32,7 @@ export function CanvasTools({
         className="flex h-9 items-center gap-1.5 px-2!"
         onClick={onAdd}
       >
-        <Icon>
-          <path d="M12 5v14M5 12h14" />
-        </Icon>
+        <Icon name="plus" />
         <span className="hidden whitespace-nowrap @md:inline">Add node</span>
       </Button>
       <Button
@@ -56,9 +42,7 @@ export function CanvasTools({
         className={iconClass}
         onClick={onTidy}
       >
-        <Icon>
-          <path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z" />
-        </Icon>
+        <Icon name="tidy" />
       </Button>
       <span className="mx-1 h-6 border-l border-line" />
       <Button
@@ -69,9 +53,7 @@ export function CanvasTools({
         disabled={!onUndo}
         onClick={onUndo}
       >
-        <Icon>
-          <path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" />
-        </Icon>
+        <Icon name="undo" />
       </Button>
       <Button
         kind="quiet"
@@ -81,9 +63,7 @@ export function CanvasTools({
         disabled={!onRedo}
         onClick={onRedo}
       >
-        <Icon>
-          <path d="m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3" />
-        </Icon>
+        <Icon name="redo" />
       </Button>
     </fieldset>
   );

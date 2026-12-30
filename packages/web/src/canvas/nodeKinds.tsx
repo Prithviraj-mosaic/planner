@@ -1,5 +1,6 @@
 import type { NodeType } from "@planner/schema";
 import type { ReactNode } from "react";
+import { Drawing } from "../icons.tsx";
 
 type NodeKind = { color: string; icon: ReactNode };
 
@@ -50,15 +51,7 @@ export function NodeIcon({ type }: { type: NodeType }) {
       data-node-icon={type}
       className={`flex size-9 shrink-0 items-center justify-center rounded-lg ${kind.color}`}
     >
-      <svg
-        viewBox="0 0 24 24"
-        className="size-5 fill-none stroke-current stroke-2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        {kind.icon}
-      </svg>
+      <Drawing>{kind.icon}</Drawing>
     </span>
   );
 }

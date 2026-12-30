@@ -7,9 +7,17 @@ import {
 } from "@planner/schema";
 import { type ChangeEvent, type FormEvent, useRef, useState } from "react";
 import { ApiError, api } from "../api.ts";
+import { Icon } from "../icons.tsx";
 import { readFile } from "../planFiles.ts";
-import { goTo, planPath } from "../route.ts";
-import { Button, Field, inputClass, Link } from "../ui.tsx";
+import { changesPath, goTo, planPath } from "../route.ts";
+import {
+  Button,
+  Field,
+  IconButton,
+  inputClass,
+  Link,
+  withIcon,
+} from "../ui.tsx";
 
 type ProjectProps = {
   project: ProjectSummary;
@@ -53,7 +61,7 @@ export function Project({ project, attempt, onProblem }: ProjectProps) {
     );
   }
 
-  // plan.REMOVE.1
+  // plan.REMOVE.1, icons.HOME.6
   async function remove({ id, title, approved }: PlanSummary) {
     const question = approved
       ? `Archive "${title}"? It leaves this list, and you can restore it later. Its approvals are kept, and files in your repository do not change.`
@@ -82,13 +90,20 @@ export function Project({ project, attempt, onProblem }: ProjectProps) {
   return (
     <section aria-label={project.name} className="space-y-3">
       <div className="flex items-center gap-2 max-md:flex-wrap">
-        <h2 className="mr-auto truncate max-md:w-full text-lg font-semibold">
-          {project.name}
-        </h2>
-        <Button onClick={() => setOpen(open === "rename" ? null : "rename")}>
-          Rename
+        {/* icons.HOME.2, icons.HOME.7 */}
+        <div className="mr-auto flex min-w-0 items-center gap-1 max-md:w-full">
+          <h2 className="truncate text-lg font-semibold">{project.name}</h2>
+          <IconButton
+            icon="pencil"
+            label={`Rename project ${project.name}`}
+            onClick={() => setOpen(open === "rename" ? null : "rename")}
+          />
+        </div>
+        {/* icons.HOME.1 */}
+        <Button className={withIcon} onClick={() => picker.current?.click()}>
+          <Icon name="upload" />
+          Import
         </Button>
-        <Button onClick={() => picker.current?.click()}>Import</Button>
         <input
           ref={picker}
           type="file"
@@ -97,15 +112,18 @@ export function Project({ project, attempt, onProblem }: ProjectProps) {
           className="hidden"
           onChange={importFile}
         />
-        <Button onClick={() => setOpen(open === "plan" ? null : "plan")}>
+        <Button
+          className={withIcon}
+          onClick={() => setOpen(open === "plan" ? null : "plan")}
+        >
+          <Icon name="plus" />
           New plan
         </Button>
-        <Button
-          aria-label={`Delete project ${project.name}`}
+        <IconButton
+          icon="bin"
+          label={`Delete project ${project.name}`}
           onClick={removeProject}
-        >
-          Delete
-        </Button>
+        />
       </div>
       {open === "rename" && (
         <Field
@@ -131,18 +149,31 @@ export function Project({ project, attempt, onProblem }: ProjectProps) {
                 <span className="mr-auto font-mono text-xs text-muted">
                   {plan.feature}
                 </span>
-                <span className="text-sm text-muted">
-                  {plan.revision === null
-                    ? "Not submitted yet"
-                    : `Revision ${plan.revision}`}
-                </span>
               </Link>
-              <Button
-                aria-label={`${plan.approved ? "Archive" : "Delete"} ${plan.title}`}
+              {/* history.OPEN.1 */}
+              {plan.revision === null ? (
+                <span className="shrink-0 text-sm text-muted">
+                  Not submitted yet
+                </span>
+              ) : (
+                <Link
+                  to={changesPath(plan.id, {
+                    to: String(plan.revision),
+                    from: null,
+                  })}
+                  aria-label={`Revision ${plan.revision} of ${plan.title}: what changed`}
+                  title="See what changed"
+                  className="shrink-0 py-3 text-sm text-muted underline decoration-dotted underline-offset-4 hover:text-ink"
+                >
+                  Revision {plan.revision}
+                </Link>
+              )}
+              {/* icons.HOME.5: both are equally wide, so the labels line up. */}
+              <IconButton
+                icon={plan.approved ? "archive" : "bin"}
+                label={`${plan.approved ? "Archive" : "Delete"} ${plan.title}`}
                 onClick={() => remove(plan)}
-              >
-                {plan.approved ? "Archive" : "Delete"}
-              </Button>
+              />
             </li>
           ))}
         </ul>
@@ -188,8 +219,10 @@ export function Project({ project, attempt, onProblem }: ProjectProps) {
                 </span>
                 <Button
                   aria-label={`Restore ${plan.title}`}
+                  className={withIcon}
                   onClick={() => attempt(() => api.archivePlan(plan.id, false))}
                 >
+                  <Icon name="undo" />
                   Restore
                 </Button>
               </li>

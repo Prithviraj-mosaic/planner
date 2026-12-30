@@ -1,0 +1,85 @@
+# Written by planner and signed. Changing it breaks the signature.
+format: planner-plan
+version: 1
+revision: 1
+contentHash: db0d8b375b6c21d9b83e583c910223963c36906066838d3a8f9504aa66a86dc6
+approvals:
+  - approver: 9b947bc0-5c33-4cc7-b021-6f225b848e7e
+    approvedAt: 2026-12-29T17:22:02.511Z
+    signature: U5goAfLH8JHWKmGwXICS5Ed1ADgCbCXCeH2BFJmmmpqnvB3v6RLuuTfyo1mhh5yyGyKiCTdgNKCzPm8gq2NBAw==
+    key: 5e4cea3169ee81a9
+plan:
+  schemaVersion: 1
+  project: 0d1bec48-ed19-4570-b978-cf24793b334d
+  feature: icons
+  title: Icons on the start page
+  summary: Every project on the start page shows four outlined text buttons, and every plan one more, so the page looks crowded. After this, the main actions show an icon with their text, and Rename, Archive and Delete show only an icon. What each button does stays the same.
+  nodes:
+    - id: start-page
+      type: ui
+      title: Start page buttons
+      description: "The buttons for each project and plan: New plan, Import, Rename, Delete, Archive and Restore, and Create project at the bottom."
+    - id: icon-set
+      type: ui
+      title: Shared icons
+      description: One place that draws every icon of the app in the same size and line style. The canvas tools, the back arrow and the start page all use it.
+  links:
+    - id: l1
+      from: icon-set
+      to: start-page
+      label: draws the icons
+  steps:
+    - id: icons.HOME.1
+      nodeId: start-page
+      text: New plan, Import, Restore and Create project show an icon in front of their text.
+      retired: false
+    - id: icons.HOME.2
+      nodeId: start-page
+      text: Rename shows only a pencil and is right beside the project name. Deleting a project or a plan shows only a bin, and archiving a plan shows only a box.
+      retired: false
+    - id: icons.HOME.3
+      nodeId: start-page
+      text: Every button that shows only an icon has a tooltip and a name for screen readers that say what it does and to which project or plan, and it works with the keyboard.
+      retired: false
+    - id: icons.HOME.4
+      nodeId: start-page
+      text: Buttons that show only an icon have no border until a person points at them, and are at least 36 pixels wide and high.
+      retired: false
+    - id: icons.HOME.5
+      nodeId: start-page
+      text: The revision labels of all plans in a project end at the same place, whether a plan can be archived or deleted.
+      retired: false
+    - id: icons.HOME.6
+      nodeId: start-page
+      text: Deleting and archiving still ask for confirmation first, and nothing changes when the person says no.
+      retired: false
+    - id: icons.HOME.7
+      nodeId: start-page
+      text: At a width of 320 pixels every button of the start page can be reached, and a long project name does not push any out of view.
+      retired: false
+    - id: icons.SET.1
+      nodeId: icon-set
+      text: All icons take the color of the text around them, so they can be seen in the light, dark and contrast themes.
+      retired: false
+  decisions:
+    - id: mixed
+      choice: The main and less familiar actions keep their text beside the icon. Only the pencil, the bin and the box stand alone.
+      reason: An earlier plan, A calmer top bar, found that icons alone make a new person guess. A pencil and a bin are widely known. The box is less so, but archiving asks first and can be undone.
+      rejected:
+        - option: Icons only, for every button
+          why: Import and New plan would be guesses, and a phone shows no tooltips.
+        - option: An icon and text on every button
+          why: Each button gets wider, so the page looks more crowded than now.
+    - id: own-icons
+      choice: The icons are drawn in this project, like the ones on the canvas, without a new package.
+      reason: Only about seven are needed, and an icon package was already decided against.
+      rejected:
+        - option: Add an icon package
+          why: A new dependency for a few small drawings.
+    - id: delete-not-red
+      choice: The bin has the same color as the other icons.
+      reason: A red bin on every row would draw the eye to the action that is wanted least. The question before deleting is the protection.
+      rejected:
+        - option: A red bin
+          why: It would stand out more than New plan.
+  layout: {}

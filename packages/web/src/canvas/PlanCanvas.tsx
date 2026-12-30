@@ -226,7 +226,7 @@ export function PlanCanvas({
       const element = document.querySelector(
         focus.kind === "step"
           ? `[data-step="${id}"]`
-          : `.react-flow__node[data-id="${id}"]`,
+          : `.react-flow__${focus.kind === "link" ? "edge" : "node"}[data-id="${id}"]`,
       );
       centred.current = focus;
       if (!element) return;

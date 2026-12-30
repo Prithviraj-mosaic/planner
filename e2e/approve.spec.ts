@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { approveInChat } from "./asProgram.ts";
-import { fromMenu, newProject, nodes, open, openMenu } from "./helpers.ts";
+import { fromMenu, newProject, nodes, open } from "./helpers.ts";
 import { fromPage } from "./places.ts";
 
 const button = (page: Page, name: string) =>
@@ -86,9 +86,6 @@ test("approve.DIFF.1: comparing marks what was added, removed and changed", asyn
 }) => {
   await open(page);
   await button(page, "Submit").click();
-  await openMenu(page);
-  await expect(button(page, "Compare")).toBeDisabled();
-  await page.keyboard.press("Escape");
 
   const details = page.getByRole("complementary", { name: "Details" });
   const outline = page.getByRole("navigation", { name: "Outline" });

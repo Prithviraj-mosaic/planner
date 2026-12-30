@@ -2,13 +2,14 @@ import { PRODUCT_NAME, type ProjectSummary } from "@planner/schema";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { api, messageOf } from "../api.ts";
+import { Icon } from "../icons.tsx";
 import {
   download,
   oldBrowserPlan,
   removeOldBrowserPlan,
 } from "../planFiles.ts";
 import { ThemePicker } from "../theme/ThemePicker.tsx";
-import { Alert, Button, inputClass } from "../ui.tsx";
+import { Alert, Button, inputClass, withIcon } from "../ui.tsx";
 import { Project } from "./Project.tsx";
 
 // agent.CONNECT.6
@@ -88,7 +89,7 @@ function NewProject({ first, attempt }: NewProjectProps) {
         </p>
       )}
       <div className="flex items-end gap-2">
-        <label className="flex-1 text-sm font-medium">
+        <label className="min-w-0 flex-1 text-sm font-medium">
           Project name
           <input
             className={`mt-1 block w-full font-normal ${inputClass}`}
@@ -96,7 +97,8 @@ function NewProject({ first, attempt }: NewProjectProps) {
             onChange={(event) => setName(event.target.value)}
           />
         </label>
-        <Button type="submit" disabled={!name.trim()}>
+        <Button type="submit" className={withIcon} disabled={!name.trim()}>
+          <Icon name="plus" />
           Create project
         </Button>
       </div>
