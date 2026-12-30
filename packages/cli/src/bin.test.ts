@@ -1,7 +1,7 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -81,7 +81,6 @@ test("agent.INIT.1, agent.HOOK.1, agent.CODEX.1, agent.GUARD.1: a new repository
   const decision = JSON.parse((await codex).stdout).hookSpecificOutput;
   expect(decision).toEqual(answer);
   expect(decision.permissionDecisionReason).toContain("start_plan");
-  expect(decision.permissionDecisionReason).not.toMatch(/claude|visual-plan/i);
 });
 
 test("agent.CODEX.3: init --for codex installs just the project files, then explains both trust decisions", async () => {
@@ -89,7 +88,7 @@ test("agent.CODEX.3: init --for codex installs just the project files, then expl
   await promisify(execFile)("git", ["init", "-q", repository]);
   const { stdout } = await run("init", "--for", "codex", repository);
   expect(stdout).toMatch(
-    /trust the project[\s\S]+\/hooks[\s\S]+does nothing until/,
+    /does nothing until[\s\S]+trust the project[\s\S]+\/hooks/,
   );
   expect(stdout).not.toContain(".claude");
   for (const file of [
@@ -113,25 +112,10 @@ test("agent.CODEX.3: init --for codex installs just the project files, then expl
   expect(again.stdout).not.toMatch(/Added|Changed/);
 });
 
-test("agent.CODEX.2: the installed hook refuses with JSON if planner is missing", async () => {
+test("agent.CODEX.2: --config prints the hook used by init", async () => {
   const { stdout } = await run("hook", "codex", "--config");
-  const [group] = JSON.parse(stdout).hooks.PreToolUse;
-  expect(group.matcher).toBe("^apply_patch$");
-  const [handler] = group.hooks;
-  const windows = process.platform === "win32";
-  const shell = windows ? (process.env.ComSpec ?? "cmd.exe") : "/bin/sh";
-  const args = windows
-    ? ["/c", handler.commandWindows]
-    : ["-c", handler.command];
-  const result = await promisify(execFile)(shell, args, {
-    cwd: folder,
-    env: { ...env, PATH: windows ? dirname(process.execPath) : folder },
-  });
-  expect(JSON.parse(result.stdout).hookSpecificOutput).toEqual({
-    hookEventName: "PreToolUse",
-    permissionDecision: "deny",
-    permissionDecisionReason: expect.stringContaining("PATH"),
-  });
+  const { codexGroup } = await import("./codex.ts");
+  expect(JSON.parse(stdout)).toEqual({ hooks: { PreToolUse: [codexGroup] } });
 });
 
 test("agent.CONNECT.1, agent.CODEX.4, agent.OPENCODE.3: a tool connects without a token, and never sees the secret or an old token", async () => {

@@ -12,17 +12,15 @@ const tools = ["mcp.ts", "agentConnection.ts"].flatMap((file) =>
 );
 const words = skill.replace(/\s+/g, " ");
 
-test("agent.SKILL.1: the skill names every tool and asks before declaring a patch", () => {
+test("agent.SKILL.1: the skill names every tool, and asks first only for a patch", () => {
   expect(tools.length).toBeGreaterThan(8);
-  expect(words).toContain("ask the person before calling `declare_patch`");
-  for (const tool of tools) expect(skill).toContain(`\`${tool}\``);
-});
-
-test("agent.SKILL.4: the shared skill needs no tool-specific commands or permission syntax", () => {
-  expect(skill).not.toMatch(
-    /allowed-tools:|mcp__|Bash\(|\/mcp\b|\.claude\/|\.codex\//,
+  const allowed = [...skill.matchAll(/mcp__planner__(\w+)/g)].map(
+    (match) => match[1],
   );
-  expect(skill).toContain("planner init --for");
+  expect(allowed.sort()).toEqual(
+    tools.filter((tool) => tool !== "declare_patch").sort(),
+  );
+  for (const tool of tools) expect(skill).toContain(`\`${tool}\``);
 });
 
 test("agent.SKILL.2: the skill has the size rules that the server enforces", () => {
@@ -37,6 +35,44 @@ test("agent.SKILL.3: changes can be asked for in the chat, but a message approve
     "request in the chat is enough to send a new revision",
   );
   expect(words).toContain("An ordinary chat message never approves a plan");
+});
+
+/** Files, commands and tools that only Claude Code has. */
+const ONLY_CLAUDE = /claude|\.mcp\.json|\/mcp\b|settings\.local|PreToolUse/i;
+
+test("agent.SKILL.4: the skill fits every tool, and both copies here are the same", () => {
+  // The lines at the top are for the tool, not for the agent. The standard for
+  // skills has "allowed-tools", and a tool that does not use it skips it.
+  const body = skill.slice(skill.indexOf("---", 3));
+  expect(body).not.toMatch(ONLY_CLAUDE);
+  expect(body).not.toContain("mcp__");
+  expect(skill.match(/^description:.*$/m)?.[0]).not.toMatch(ONLY_CLAUDE);
+  const own = new URL(
+    "../.claude/skills/visual-plan/SKILL.md",
+    import.meta.url,
+  );
+  expect(readFileSync(own, "utf8")).toBe(skill);
+});
+
+test("agent.GUARD.3: no message about a refused edit names what only Claude Code has", () => {
+  const files = [
+    "server/src/work.ts",
+    ...["editCheck", "codex", "opencode", "commit"].map(
+      (name) => `cli/src/${name}.ts`,
+    ),
+    "cli/opencode/planner.js",
+  ];
+  for (const file of files) {
+    const messages = [...read(file).matchAll(/(["`])(?:\\.|(?!\1)[^\\])*\1/g)]
+      .map(([text]) => text)
+      // The name of the event is the same in Codex, and nobody reads it.
+      .filter((text) => text !== '"PreToolUse"');
+    expect(messages.length, file).toBeGreaterThan(0);
+    for (const text of messages) {
+      const shown = text.replace("hookEventName = 'PreToolUse'", "");
+      expect(shown, file).not.toMatch(ONLY_CLAUDE);
+    }
+  }
 });
 
 test("agent.CONNECT.6: no guide or skill tells a person to make a token or sign in", () => {
