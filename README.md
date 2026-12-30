@@ -10,12 +10,13 @@ The product has no final name yet. The command and packages use `planner`.
 
 **Status:** early development. You can draw, comment on, submit, compare
 and approve plans, and keep a glossary for each project. Claude Code can draft
-plans and answer comments, and waits for approval before it edits code. The
+plans and answer comments, and waits for approval before it edits code. Codex
+can use the same [approval check for patches](#codex). The
 canvas and a pull request check show which steps are in the code.
 
 ## How to use it
 
-You need Git, Node 26, pnpm 12 and Claude Code. There is no installer yet, so
+You need Git, Node 26, pnpm 12 and Claude Code or Codex. There is no installer yet, so
 you run it from this repository. Run every `pnpm` command below in this folder.
 
 ### 1. Start it
@@ -36,7 +37,7 @@ To look around first, create a project, press **Import** and choose
 
 ### 2. Connect your repository
 
-Claude Code starts the `planner` command to connect, so `planner` has to work in
+Your coding tool starts the `planner` command to connect, so `planner` has to work in
 every folder. On Windows, save this as `planner.bat` in a folder that is in your
 `PATH`:
 
@@ -73,6 +74,34 @@ Run `init` again if you move the repository. If you connected it before Claude
 Code used the `planner` command, run `init` again too. It replaces the older
 connection, unless you changed it yourself. A `PLANNER_TOKEN` from an older
 version is not used any more, so you can delete it from your `.env` file.
+
+#### Codex
+
+Run `init` as above to connect the project. It still writes the Claude Code
+settings. To use Codex, add the following to `.codex/config.toml` in the
+connected repository if there is no planner connection yet.
+
+```toml
+[mcp_servers.planner]
+command = "planner"
+args = ["mcp"]
+```
+
+Run `planner hook codex --config`. Save the JSON it prints as
+`.codex/hooks.json`. If you already have hooks, append just the entry in
+`hooks.PreToolUse` to that list. Both files use the command on your PATH.
+
+Open Codex in this repository, trust the project, then review and trust the
+hook in `/hooks`. **Until you trust both, the hook does nothing.** Check
+`/mcp` for the planner tools. Ask Codex to call `start_plan` and
+`propose_revision`, share the link and wait for approval.
+
+Try a two-file edit while the plan is waiting. Codex should refuse the whole
+patch. Approve the revision in the browser and retry. A newer revision needs
+its own approval. The same check also accepts a declared small patch.
+It checks each affected repository, including deletions and both paths of
+a move. If a file is outside a connected project, the patch is unreadable
+or the planner cannot answer, Codex refuses the patch.
 
 ### 3. Ask for a feature
 
@@ -204,8 +233,8 @@ itself. The job uses Node 26 from this step on.
 
 ### What it does not protect against
 
-The hook covers the file editing tools of Claude Code, not files written by shell
-commands.
+The hooks cover Claude Code's file editing tools and Codex's `apply_patch`.
+Shell commands can still write files without approval.
 
 Nobody has to prove who they are. Any program on this computer, and any other
 user of it, can open the planner, read every plan and act as you, which includes

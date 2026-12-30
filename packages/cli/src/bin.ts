@@ -125,7 +125,7 @@ program
 
 const hook = program
   .command("hook")
-  .description("What Claude Code runs on its own.");
+  .description("What coding tools run on their own.");
 
 // agent.HOOK.1
 hook
@@ -134,6 +134,26 @@ hook
   .action(async () => {
     const { preEdit } = await import("./hook.ts");
     const answer = await preEdit(await text(process.stdin));
+    if (answer) console.log(JSON.stringify(answer));
+  });
+
+// agent.CODEX.1, agent.CODEX.2
+hook
+  .command("codex")
+  .description("Decide on a Codex apply_patch edit given on standard input.")
+  .option("--config", "print the hook for .codex/hooks.json and exit")
+  .action(async ({ config }) => {
+    const { codexHook, preCodex } = await import("./codex.ts");
+    if (config) {
+      console.log(
+        JSON.stringify({ hooks: { PreToolUse: [codexHook] } }, null, 2),
+      );
+      return;
+    }
+    // Let the launcher refuse before Codex's own hook timeout expires.
+    const timeout = setTimeout(() => process.exit(1), 15_000).unref();
+    const answer = await preCodex(await text(process.stdin));
+    clearTimeout(timeout);
     if (answer) console.log(JSON.stringify(answer));
   });
 

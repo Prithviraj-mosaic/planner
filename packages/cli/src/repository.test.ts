@@ -5,6 +5,7 @@ import {
   readFile,
   realpath,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
@@ -15,6 +16,7 @@ import { promisify } from "node:util";
 import type { EditAnswer } from "@planner/schema";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { check } from "./check.ts";
+import { preCodex } from "./codex.ts";
 import { findPlanner } from "./connection.ts";
 import { checkEdit } from "./edit.ts";
 import { preEdit } from "./hook.ts";
@@ -157,6 +159,124 @@ test("agent.GUARD.1: an unreadable project cannot inherit its parent's approval"
   await serve({ allowed: true, reason: "" });
   await mkdir(join(repo, "nested", "planner.json"), { recursive: true });
   expect((await edit("nested/a.ts"))?.[0]).toBe("ask");
+  expect(asked).toEqual([]);
+});
+
+function patch(body: string) {
+  return preCodex(
+    JSON.stringify({
+      cwd: repo,
+      tool_name: "apply_patch",
+      tool_input: { command: `*** Begin Patch\n${body}\n*** End Patch\n` },
+    }),
+  );
+}
+
+test("agent.GUARD.1, agent.CODEX.1: an approved patch leaves Codex's own checks in place", async () => {
+  await connect();
+  await serve({ allowed: true, reason: "" });
+  expect(
+    await patch(
+      [
+        "*** Add File: src/a file.ts",
+        "+*** Delete File: ../elsewhere.ts",
+        "*** Update File: before.ts",
+        "*** Move to: after.ts",
+        "@@",
+        " *** Move to: ../elsewhere.ts",
+        "-old",
+        "+new",
+        "*** End of File",
+        `*** Delete File: ${join(repo, "unused.ts")}`,
+      ].join("\r\n"),
+    ),
+  ).toBeNull();
+  expect(
+    asked.filter((url) => url.pathname.endsWith("/may-edit")),
+  ).toHaveLength(1);
+});
+
+test("agent.GUARD.1, agent.CODEX.2: Codex refuses when the server is off or gives an invalid answer", async () => {
+  await connect();
+  const edit = "*** Add File: a.ts\n+text";
+  expect((await patch(edit))?.hookSpecificOutput).toMatchObject({
+    permissionDecision: "deny",
+    permissionDecisionReason: expect.stringContaining("planner start"),
+  });
+  await serve(() => ({ allowed: "false", reason: "" }));
+  expect((await patch(edit))?.hookSpecificOutput.permissionDecision).toBe(
+    "deny",
+  );
+  expect(
+    (await preEdit(JSON.stringify({ cwd: repo })))?.hookSpecificOutput
+      .permissionDecision,
+  ).toBe("ask");
+});
+
+test("agent.GUARD.2, agent.CODEX.1: one refused file blocks the whole patch, including either end of a move", async () => {
+  await connect();
+  const other = join(repo, "other");
+  await run("git", ["init", "-q", "-b", "other", other]);
+  await writeFile(
+    join(other, "planner.json"),
+    JSON.stringify({ project: PROJECT }),
+  );
+  await serve((url) =>
+    url.searchParams.get("branch") === "main"
+      ? { allowed: true, reason: "" }
+      : { allowed: false, reason: "Share the link and stop." },
+  );
+  for (const operation of [
+    "*** Delete File: other/a.ts",
+    "*** Add File: other/a.ts\n+new",
+    "*** Update File: a.ts\n*** Move to: other/a.ts\n@@\n-old\n+new",
+    "*** Update File: other/a.ts\n*** Move to: a.ts\n@@\n-old\n+new",
+  ]) {
+    expect(
+      (await patch(`*** Add File: b.ts\n+ok\n${operation}`))
+        ?.hookSpecificOutput,
+    ).toEqual({
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: "Share the link and stop.",
+    });
+  }
+});
+
+test("agent.GUARD.2: adding through a directory link also checks the target project", async () => {
+  await connect();
+  await serve({ allowed: true, reason: "" });
+  const outside = join(folder, "outside");
+  await mkdir(outside);
+  await symlink(outside, join(repo, "link"), "junction");
+  const answer = await patch("*** Add File: link/new/a.ts\n+text");
+  expect(answer?.hookSpecificOutput.permissionDecision).toBe("deny");
+});
+
+test("agent.CODEX.2: Codex refuses unreadable patches and unconnected targets", async () => {
+  await connect();
+  await serve({ allowed: true, reason: "" });
+  for (const input of [
+    "not JSON",
+    "{}",
+    '{"tool_name":"apply_patch","tool_input":{}}',
+  ]) {
+    expect((await preCodex(input))?.hookSpecificOutput.permissionDecision).toBe(
+      "deny",
+    );
+  }
+  for (const body of [
+    "",
+    "*** Move to: orphan.ts",
+    "*** Delete File: ",
+    "*** Update File: a.ts\n@@",
+    "*** Add File: a.ts\n+ok\n*** Unknown: b.ts",
+    "*** Add File: a.ts\n+ok\n*** Delete File: ../outside.ts",
+  ]) {
+    expect((await patch(body))?.hookSpecificOutput.permissionDecision).toBe(
+      "deny",
+    );
+  }
   expect(asked).toEqual([]);
 });
 

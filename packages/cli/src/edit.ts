@@ -1,3 +1,5 @@
+import { lstat, realpath } from "node:fs/promises";
+import { dirname } from "node:path";
 import type { EditAnswer } from "@planner/schema";
 import { PRODUCT_NAME } from "@planner/schema/product";
 import { findPlanner } from "./connection.ts";
@@ -17,6 +19,33 @@ function isAnswer(value: unknown): value is EditAnswer {
   );
 }
 
+/** A link and its target can be in different projects. For a new file,
+ * resolve its nearest existing parent. A dangling link must fail the check. */
+async function affectedPaths(paths: string[]) {
+  const affected = new Set<string>();
+  for (const path of new Set(paths)) {
+    affected.add(path);
+    let existing = path;
+    for (;;) {
+      try {
+        await lstat(existing);
+        break;
+      } catch (error) {
+        const parent = dirname(existing);
+        if (
+          parent === existing ||
+          (error as NodeJS.ErrnoException).code !== "ENOENT"
+        )
+          throw error;
+        existing = parent;
+      }
+    }
+    const target = await realpath(existing);
+    if (target !== existing) affected.add(target);
+  }
+  return affected;
+}
+
 // agent.GUARD.1, agent.GUARD.2
 /** Check each affected checkout once, even when two share a project ID. */
 export async function checkEdit(
@@ -27,9 +56,10 @@ export async function checkEdit(
     if (!paths.length)
       return { state: "unknown", reason: "The edit names no file." };
     const roots = new Map<string, string>();
-    for (const path of new Set(paths)) {
+    for (const path of await affectedPaths(paths)) {
       const repository = await findRepository(path);
-      if (repository) roots.set(repository.root, repository.projectId);
+      if (repository)
+        roots.set(await realpath(repository.root), repository.projectId);
       else if (unconnected === "refuse") {
         return {
           state: "unknown",
