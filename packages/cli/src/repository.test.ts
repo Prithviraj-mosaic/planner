@@ -226,7 +226,9 @@ test("agent.TOKEN.4: init replaces the connection it made earlier, but not a cha
 test("agent.INIT.1: a file it cannot read stops everything", async () => {
   await serve({ allowed: true, reason: "" });
   await writeFile(join(repo, ".mcp.json"), "{ // a comment\n}");
-  await expect(init(repo)).rejects.toThrow(".mcp.json is not valid JSON");
+  await expect(init(repo)).rejects.toThrow(
+    /\.mcp\.json cannot be changed safely: it has comments\. Nothing was changed/,
+  );
   expect(asked.some((url) => url.pathname.endsWith("/projects"))).toBe(false);
   await expect(readAll()).rejects.toThrow("ENOENT");
   await expect(init(folder)).rejects.toThrow("not in a Git repository");
@@ -236,8 +238,10 @@ test("agent.INIT.1: an existing project is used only when it is named", async ()
   const id = "99999999-2222-4333-8444-555555555555";
   await serve({ allowed: true, reason: "" }, [{ id, name: "Shop" }]);
   await expect(init(repo)).rejects.toThrow('add --project "shop"');
-  await expect(init(repo, "nothing")).rejects.toThrow("no project called");
-  await init(repo, "shop");
+  await expect(init(repo, { project: "nothing" })).rejects.toThrow(
+    "no project called",
+  );
+  await init(repo, { project: "shop" });
   expect(JSON.parse((await readAll())[0] ?? "")).toEqual({ project: id });
 });
 
