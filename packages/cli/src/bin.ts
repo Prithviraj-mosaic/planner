@@ -74,11 +74,13 @@ program
 // agent.INIT.1
 program
   .command("init [folder]")
-  .description("Connect a Git repository to a project and to Claude Code.")
+  .description("Connect a Git repository to a project and its coding tools.")
+  .option("--for <tools>", "claude, codex or claude,codex (default: claude)")
   .option("--project <name>", "use this project instead of making one")
-  .action(async (folder = ".", options: { project?: string }) => {
+  .action(async (folder = ".", options: { project?: string; for?: string }) => {
     const { init } = await import("./init.ts");
-    for (const line of await init(folder, options.project)) console.log(line);
+    for (const line of await init(folder, options.project, options.for))
+      console.log(line);
   });
 
 // backup.DATA.1

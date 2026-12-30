@@ -387,6 +387,138 @@ test("agent.INIT.1: a file it cannot read stops everything", async () => {
   await expect(init(folder)).rejects.toThrow("not in a Git repository");
 });
 
+const codexFiles = [
+  ".codex/config.toml",
+  ".codex/hooks.json",
+  ".agents/skills/visual-plan/SKILL.md",
+];
+const textAt = (file: string) => readFile(join(repo, file), "utf8");
+
+test("agent.SKILL.4, agent.CODEX.3: selected tools share one skill and one project in either order", async () => {
+  await serve({ allowed: true, reason: "" }, [
+    { id: PROJECT, name: "Existing" },
+  ]);
+  await init(repo, "Existing", "codex,claude");
+  const paths = [...files, ...codexFiles];
+  const first = await Promise.all(paths.map(textAt));
+  expect(JSON.parse(first[0] ?? "")).toEqual({ project: PROJECT });
+  expect(first[6]).toContain("name: visual-plan");
+  expect(first[6]).toBe(first[3]);
+  const again = await init(
+    join(repo, ".codex"),
+    undefined,
+    "claude,codex,claude",
+  );
+  expect(again.filter((line) => line.startsWith("Kept"))).toHaveLength(7);
+  expect(await Promise.all(paths.map(textAt))).toEqual(first);
+});
+
+test("agent.TOOLS.2: Codex setup keeps comments, other connections, hooks and a customized skill", async () => {
+  await connect();
+  const config =
+    '# [mcp_servers.planner]\r\n[mcp_servers.docs]\r\nurl = "https://example.org/#ref" # keep';
+  const other = {
+    matcher: "^apply_patch$",
+    hooks: [{ type: "command", command: "audit" }],
+  };
+  const hooks = { hooks: { PreToolUse: [other], Stop: [other] } };
+  await mkdir(join(repo, ".codex"));
+  await mkdir(join(repo, ".agents/skills/visual-plan"), { recursive: true });
+  await writeFile(join(repo, ".codex/config.toml"), config);
+  await writeFile(join(repo, ".codex/hooks.json"), JSON.stringify(hooks));
+  await writeFile(join(repo, ".agents/skills/visual-plan/SKILL.md"), "Custom");
+  const said = await init(repo, undefined, "codex");
+  const after = await Promise.all(codexFiles.map(textAt));
+  expect(after[0]).toBe(
+    config +
+      '\r\n[mcp_servers.planner]\r\ncommand = "planner"\r\nargs = ["mcp"]\r\n',
+  );
+  expect(JSON.parse(after[1] ?? "")).toEqual({
+    hooks: {
+      Stop: [other],
+      PreToolUse: [
+        other,
+        expect.objectContaining({ matcher: "^apply_patch$" }),
+      ],
+    },
+  });
+  expect(after[2]).toBe("Custom");
+  expect(said.join(" ")).toContain("differs from the one");
+  await init(repo, undefined, "codex");
+  expect(await Promise.all(codexFiles.map(textAt))).toEqual(after);
+});
+
+test("agent.TOOLS.2: the manual Codex settings are recognized without reformatting", async () => {
+  await connect();
+  await mkdir(join(repo, ".codex"));
+  const config =
+    "[mcp_servers.planner] # ours\nargs = [\n 'mcp', # transport\n]\ncommand = 'planner'\nstartup_timeout_sec = 20";
+  await writeFile(join(repo, ".codex/config.toml"), config);
+  await init(repo, undefined, "codex");
+  expect(await textAt(".codex/config.toml")).toBe(config);
+});
+
+test.each([
+  ["config.toml", "[broken", "[mcp_servers.planner]"],
+  ["config.toml", "bad = [1, 2", "[mcp_servers.planner]"],
+  ["config.toml", 'model = "a"\nmodel = "b"', "[mcp_servers.planner]"],
+  [
+    "config.toml",
+    '[mcp_servers.planner]\ncommand = "planner"\nargs = ["mcp"]\nenabled = false',
+    "[mcp_servers.planner]",
+  ],
+  [
+    "config.toml",
+    'mcp_servers = {planner = {command = "mine"}}',
+    "[mcp_servers.planner]",
+  ],
+  [
+    "config.toml",
+    '[mcp_servers.planner]\ncommand = "mine"',
+    "[mcp_servers.planner]",
+  ],
+  ["config.toml", 'instructions = """unclosed', "[mcp_servers.planner]"],
+  ["hooks.json", "{ // keep this comment\n}", "planner hook codex"],
+  ["hooks.json", '{"hooks":{"PreToolUse":{}}}', "planner hook codex"],
+  [
+    "hooks.json",
+    '{"hooks":{"PreToolUse":[{"hooks":[{"command":"planner hook codex"}]}]}}',
+    "planner hook codex",
+  ],
+])(
+  "agent.TOOLS.2: unsafe %s (%#) prints manual settings and changes nothing",
+  async (name, original, snippet) => {
+    await serve({ allowed: true, reason: "" });
+    await mkdir(join(repo, ".codex"));
+    const path = join(repo, ".codex", name);
+    await writeFile(path, original);
+    await expect(init(repo, undefined, "claude,codex")).rejects.toThrow(
+      snippet,
+    );
+    expect(asked).toEqual([]);
+    expect(await readFile(path, "utf8")).toBe(original);
+    for (const file of [...files, ...codexFiles].filter(
+      (file) => !file.endsWith(name),
+    )) {
+      await expect(textAt(file)).rejects.toMatchObject({ code: "ENOENT" });
+    }
+  },
+);
+
+test("agent.TOOLS.2: an invalid selection or linked settings directory cannot affect another setup", async () => {
+  await connect();
+  await symlink(folder, join(repo, ".codex"), "junction");
+  await expect(init(repo, undefined, "claude,unknown")).rejects.toThrow(
+    "--for",
+  );
+  await expect(init(repo, undefined, "codex")).rejects.toThrow("links");
+  await expect(readFile(join(folder, "config.toml"))).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+  await init(repo);
+  expect(await readAll()).toHaveLength(4);
+});
+
 test("agent.INIT.1: an existing project is used only when it is named", async () => {
   const id = "99999999-2222-4333-8444-555555555555";
   await serve({ allowed: true, reason: "" }, [{ id, name: "Shop" }]);

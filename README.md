@@ -9,9 +9,8 @@ pull request check shows which steps made it into the code.
 The product has no final name yet. The command and packages use `planner`.
 
 **Status:** early development. You can draw, comment on, submit, compare
-and approve plans, and keep a glossary for each project. Claude Code can draft
-plans and answer comments, and waits for approval before it edits code. Codex
-can use the same [approval check for patches](#codex). The
+and approve plans, and keep a glossary for each project. Claude Code and
+[Codex](#codex) can draft plans and wait for approval before editing code. The
 canvas and a pull request check show which steps are in the code.
 
 ## How to use it
@@ -54,64 +53,64 @@ make it executable with `chmod +x`:
 exec node "/path/to/the/planner/packages/cli/src/bin.ts" "$@"
 ```
 
-Then connect the repository you want to build in, from a second terminal:
+In a second terminal, go to the repository you want to connect. Choose
+the command for your coding tool. Run the same command again if you move
+the repository or want to check the setup.
 
 ```sh
-pnpm planner init ../my-repository    # safe to run again
+planner init --for codex         # Codex
+planner init                     # Claude Code (also --for claude)
+planner init --for claude,codex  # both tools on the same project
 ```
 
-One repository is one project. `init` adds these files and keeps your other
-settings:
+One repository is one project. You can also pass the repository path and
+`--project <name>` to use an existing project. Only the selected tools are
+set up. Switching tools leaves the other tool's files in place.
 
 | File | What it does | Commit it? |
 | --- | --- | --- |
 | `planner.json` | Names the project | Yes |
+| `.codex/config.toml` | Lets Codex start `planner mcp` | Yes, after reviewing your other settings |
+| `.codex/hooks.json` | Checks Codex edits before `apply_patch` runs | Yes |
+| `.agents/skills/visual-plan/SKILL.md` | Teaches Codex how to plan | Yes |
 | `.mcp.json` | Lets Claude Code reach the planner | Yes |
-| `.claude/skills/visual-plan/` | Teaches Claude Code how to plan | Yes |
-| `.claude/settings.local.json` | Holds the hook that blocks edits without a plan | No, it has paths of this computer |
+| `.claude/skills/visual-plan/SKILL.md` | Gives Claude Code the same instructions | Yes |
+| `.claude/settings.local.json` | Checks Claude Code edits | No, it has paths of this computer |
 
-Run `init` again if you move the repository. If you connected it before Claude
-Code used the `planner` command, run `init` again too. It replaces the older
-connection, unless you changed it yourself. A `PLANNER_TOKEN` from an older
-version is not used any more, so you can delete it from your `.env` file.
+`init` keeps other connections, hooks and customized skills. It appends the
+planner section to TOML so comments stay in place. If it cannot safely merge
+a setting, it stops before writing files and prints the setting to review.
+This can happen with a different planner command, complex TOML or comments
+in a JSON file. Keep JSON files valid JSON. For a manual setup,
+`planner hook codex --config` prints the hook.
+
+If you connected Claude Code before it used the `planner` command, run
+`planner init` again. It replaces the old connection unless you changed it.
+You can remove an old `PLANNER_TOKEN` from your `.env` file.
 
 #### Codex
 
-Run `init` as above to connect the project. It still writes the Claude Code
-settings. To use Codex, add the following to `.codex/config.toml` in the
-connected repository if there is no planner connection yet.
+1. Open Codex in the connected repository. Review the project and trust it
+   if you recognize its settings.
+2. Open `/hooks`. Review the `apply_patch` hook and trust it.
+   **Until you trust both the project and the hook, it does nothing.**
+   Review the hook again if its command changes.
+3. Check `/mcp` for the planner tools. Try `$visual-plan` with the request
+   below. The planner must run on the same computer as Codex.
 
-```toml
-[mcp_servers.planner]
-command = "planner"
-args = ["mcp"]
-```
-
-Run `planner hook codex --config`. Save the JSON it prints as
-`.codex/hooks.json`. If you already have hooks, append just the entry in
-`hooks.PreToolUse` to that list. Both files use the command on your PATH.
-
-Open Codex in this repository, trust the project, then review and trust the
-hook in `/hooks`. **Until you trust both, the hook does nothing.** Check
-`/mcp` for the planner tools. Ask Codex to call `start_plan` and
-`propose_revision`, share the link and wait for approval.
-
-Try a two-file edit while the plan is waiting. Codex should refuse the whole
-patch. Approve the revision in the browser and retry. A newer revision needs
-its own approval. The same check also accepts a declared small patch.
-It checks each affected repository, including deletions and both paths of
-a move. If a file is outside a connected project, the patch is unreadable
-or the planner cannot answer, Codex refuses the patch.
+Codex checks every affected repository, including deletions and both paths
+of a move. An unconnected target, an unreadable patch or an unavailable
+planner blocks the whole patch.
 
 ### 3. Ask for a feature
 
-Start Claude Code in your repository, on a new branch, and ask as you normally
-would:
+Start your coding tool in the repository on a new branch and ask for a change.
 
 > Add email notifications when an order ships.
 
-Claude Code drafts a plan, gives you a link and stops. Typos and other very small
-fixes need no plan. It declares those as a small patch and makes them right away.
+The agent drafts a plan, gives you a link and stops. For a typo or another
+very small fix, it asks before declaring a small patch. That exception lasts
+until the next commit.
 
 ### 4. Review the plan
 
@@ -120,7 +119,7 @@ the code must do. Each step has an ID, such as `orders.EMAIL.1`.
 
 - **To change it yourself**, edit it on the canvas, then press **Submit**.
 - **To ask for a change**, select a box, line or step and write a comment. Then
-  tell Claude Code to read your comments. Reload the page to see its new version.
+  tell the agent to read your comments. Reload the page to see its new version.
 - **To ask for a change to the whole plan**, press **Request changes**. The plan
   cannot be approved until there is a new version or you withdraw the request.
 - **To see what changed** in a revision, press its number beside the plan in the
@@ -138,12 +137,12 @@ the code must do. Each step has an ID, such as `orders.EMAIL.1`.
 - **To remove a project**, press the bin in its row. Nothing changes in your
   repository. Run `init` there again to bring the project back.
 - **To look up a word**, point at it when it is a link, or tap it on a phone.
-  Follow the link for the whole entry, or open the **Glossary** tab. Claude Code
+  Follow the link for the whole entry, or open the **Glossary** tab. The agent
   can suggest terms, and you decide which ones to keep.
 
 ### 5. Approve it
 
-Press **Approve**, then tell Claude Code to continue. Saying "looks good" in the
+Press **Approve**, then tell the agent to continue. Saying "looks good" in the
 chat is not enough. If the plan changes later, edits stop until you approve the
 new version.
 
@@ -168,7 +167,7 @@ code:
 
 ### 6. Follow the build
 
-Claude Code puts the ID of each step in a comment above its code, and in the name
+The agent puts the ID of each step in a comment above its code, and in the name
 of a test. Go back to the canvas to see how far each step is:
 
 | State | Meaning |
@@ -223,6 +222,7 @@ itself. The job uses Node 26 from this step on.
 | Problem | What to do |
 | --- | --- |
 | Claude Code has no `planner` tools | Check that `planner --help` works in a new terminal, run `init` again, then connect again with `/mcp` |
+| Codex has no `planner` tools or allows an unexpected edit | Check `planner --help` in a new terminal, rerun `planner init --for codex`, reopen the project and check [both trust decisions](#codex) |
 | A `planner` tool says that the planner is not running | Run `pnpm start` and ask again. You do not need to connect again |
 | Every edit asks for permission, because the planner is not running | Run `pnpm start` |
 | Edits are refused | Approve the newest version of the plan |
@@ -282,6 +282,22 @@ pnpm format   # fix formatting and safe lint issues
 
 After changing `packages/server/src/tables.ts`, run
 `pnpm --filter @planner/server migrations`.
+
+### Codex CLI trial
+
+Observed on macOS with Codex CLI 0.180.0 in disposable Git repositories.
+The CLI used the files installed by `planner init --for codex`. Playwright
+acted as the reviewer in an isolated planner.
+
+| Trial | Result |
+| --- | --- |
+| Run setup twice | Four files created, then all four unchanged. No Claude Code files |
+| Trust the project, then review the hook | Codex found the hook and marked it untrusted until review |
+| Request a plan with `$visual-plan` | Codex read the glossary, searched plans and proposed revision 1 |
+| Apply a two-file patch before and after browser approval | Both files unchanged before approval, both updated after it. All three tests passed and both steps showed Tested |
+| Submit revision 2 and try another edit | Blocked until the new revision is approved |
+| Declare a spelling fix, edit and commit | First edit allowed, next edit blocked |
+| Stop the planner or remove its command from PATH | Edit blocked in both cases |
 
 ## License
 

@@ -1,15 +1,24 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import {
+  access,
+  constants,
+  lstat,
+  mkdir,
+  readFile,
+  writeFile,
+} from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { PRODUCT_NAME } from "@planner/schema/product";
 import { dataFolder, findRunning } from "@planner/server";
+import { codexHook } from "./codex.ts";
+import { codexConnection, withCodexServer } from "./codexConfig.ts";
 import { ask } from "./local.ts";
 import { git, PROJECT_FILE, projectIn, readIfThere } from "./repository.ts";
 
 type Project = { id: string; name: string };
 type Json = Record<string, unknown>;
-type HookGroup = { hooks?: { args?: string[] }[] };
 
 // agent.SKILL.1, agent.SKILL.2, agent.SKILL.3, agent.SKILL.5
 // The rules are in this file, and tests/skill.test.ts proves them.
@@ -18,11 +27,9 @@ const bin = fileURLToPath(new URL("./bin.ts", import.meta.url));
 
 /** Says whether an object from someone else's file can be added to. */
 function part(owner: Json, key: string, file: string): Json {
-  const value = owner[key] ?? {};
+  const value = owner[key] === undefined ? {} : owner[key];
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error(
-      `"${key}" in ${file} is not an object. Nothing was changed.`,
-    );
+    throw new Error(`"${key}" in ${file} is not an object.`);
   }
   return value as Json;
 }
@@ -37,12 +44,13 @@ function editJson(
   try {
     json = part({ file: JSON.parse(text ?? "{}") }, "file", file);
   } catch {
-    throw new Error(`${file} is not valid JSON. Nothing was changed.`);
+    throw new Error(`${file} is not valid JSON.`);
   }
   const next = edit(json);
   if (JSON.stringify(next) === JSON.stringify(json)) return text;
   const indent = text?.match(/^[ \t]+(?=")/m)?.[0] ?? "  ";
-  return `${JSON.stringify(next, null, indent)}\n`;
+  const result = `${JSON.stringify(next, null, indent)}\n`;
+  return text?.includes("\r\n") ? result.replaceAll("\n", "\r\n") : result;
 }
 
 /** The command that finds the planner. It holds no path of this computer. */
@@ -76,35 +84,71 @@ const withServer = (file: string) => (json: Json) => {
   return { ...json, mcpServers: { ...servers, [PRODUCT_NAME]: connection } };
 };
 
-/** Adds the hook, or corrects it when this program was moved. */
-const withHook = (file: string) => (json: Json) => {
-  const hooks = part(json, "hooks", file);
-  const groups = (hooks.PreToolUse ?? []) as HookGroup[];
-  if (!Array.isArray(groups)) {
-    throw new Error(
-      `"PreToolUse" in ${file} is not a list. Nothing was changed.`,
-    );
-  }
-  const group = {
-    matcher: "Edit|Write|NotebookEdit",
-    hooks: [
-      {
-        type: "command",
-        command: process.execPath,
-        args: [bin, "hook", "pre-edit"],
-        timeout: 30,
-        // Without this, an edit goes through when the check cannot start.
-        onFailure: "block",
-      },
-    ],
-  };
-  const isOurs = ({ hooks = [] }: HookGroup) =>
-    hooks.some(({ args = [] }) => args.slice(-2).join(" ") === "hook pre-edit");
-  const at = groups.findIndex(isOurs);
-  const PreToolUse =
-    at < 0 ? [...groups, group] : groups.with(at, group as HookGroup);
-  return { ...json, hooks: { ...hooks, PreToolUse } };
+const claudeHook = {
+  matcher: "Edit|Write|NotebookEdit",
+  hooks: [
+    {
+      type: "command",
+      command: process.execPath,
+      args: [bin, "hook", "pre-edit"],
+      timeout: 30,
+      onFailure: "block",
+    },
+  ],
 };
+
+/** Keep every unrelated hook, including others with the same matcher. */
+function withHook(json: Json, file: string, codex: boolean) {
+  const hooks = part(json, "hooks", file);
+  const groups = hooks.PreToolUse === undefined ? [] : hooks.PreToolUse;
+  if (!Array.isArray(groups)) throw new Error("PreToolUse must be a list.");
+  const wanted = codex ? codexHook : claudeHook;
+  const next = [...groups];
+  let found = false;
+  for (const [index, group] of groups.entries()) {
+    if (!Array.isArray(group?.hooks))
+      throw new Error("Expected a list of hooks.");
+    for (const [at, hook] of group.hooks.entries()) {
+      if (!hook || typeof hook !== "object" || Array.isArray(hook))
+        throw new Error("Invalid hook.");
+      if (codex) {
+        const ours = `${PRODUCT_NAME} hook codex`;
+        if (
+          !hook.command?.includes(ours) &&
+          !hook.commandWindows?.includes(ours)
+        )
+          continue;
+        if (
+          group.matcher !== wanted.matcher ||
+          !isDeepStrictEqual(hook, codexHook.hooks[0])
+        ) {
+          throw new Error("A different planner hook is already configured.");
+        }
+      } else {
+        if (
+          group.matcher !== claudeHook.matcher ||
+          !Array.isArray(hook.args) ||
+          hook.args.length !== 3 ||
+          typeof hook.args[0] !== "string" ||
+          !hook.args[0].endsWith("bin.ts") ||
+          hook.args.slice(-2).join(" ") !== "hook pre-edit"
+        )
+          continue;
+        // The original hook uses absolute paths. Fix them if planner moved.
+        next[index] = {
+          ...group,
+          hooks: next[index].hooks.with(at, {
+            ...hook,
+            ...claudeHook.hooks[0],
+          }),
+        };
+      }
+      found = true;
+    }
+  }
+  if (!found) next.push(wanted);
+  return { ...json, hooks: { ...hooks, PreToolUse: next } };
+}
 
 /** Finds the project of a repository, or makes one. */
 async function findProject(
@@ -140,86 +184,189 @@ async function findProject(
   );
 }
 
-// agent.INIT.1
-/**
- * Connects a repository to the planner and to Claude Code. Reads every file
- * before it writes any, so a file it cannot read leaves nothing half done.
- */
-export async function init(place: string, wanted?: string): Promise<string[]> {
+type Change = { file: string; before: string | null; after: string | null };
+
+// agent.TOOLS.2
+/** Verify the destination before creating a project or writing any files.
+ * In particular, never follow a repository link into personal settings. */
+async function readSetting(root: string, file: string) {
+  const path = join(root, file);
+  let current = root;
+  for (const name of file.split("/")) {
+    const parent = current;
+    current = join(parent, name);
+    const entry = await lstat(current).catch((error) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (!entry) {
+      await access(parent, constants.W_OK);
+      return null;
+    }
+    if (
+      current === path
+        ? !entry.isFile() || entry.nlink > 1
+        : !entry.isDirectory()
+    ) {
+      throw new Error(`Check ${file} for links or an unexpected file type.`);
+    }
+  }
+  return readIfThere(path);
+}
+
+// agent.SKILL.4
+/** Upgrade only the bundled version that had Claude-specific permissions. */
+function sharedSkill(before: string | null, bundled: string) {
+  if (before === null) return bundled;
+  const hash = createHash("sha256")
+    .update(before.replaceAll("\r\n", "\n"))
+    .digest("hex");
+  return hash ===
+    "07542fd16cc3585ba2e7255658d2514fd7e51466f0d718ec0c940d103d4c26e8"
+    ? bundled
+    : before;
+}
+
+// agent.INIT.1, agent.CODEX.3
+/** Prepare all selected tools before registering the repository. */
+export async function init(
+  place: string,
+  wanted?: string,
+  tools = "claude",
+): Promise<string[]> {
+  const selected = new Set(tools.split(",").map((tool) => tool.trim()));
+  for (const tool of selected) {
+    if (tool !== "claude" && tool !== "codex") {
+      throw new Error("Use --for claude, --for codex or --for claude,codex.");
+    }
+  }
   const top = await git(resolve(place), "rev-parse", "--show-toplevel");
   if (!top) throw new Error(`${resolve(place)} is not in a Git repository.`);
   const root = resolve(top);
-  const skill = `.claude/skills/${SKILL}`;
+  const bundled = await readFile(
+    new URL(`../skills/${SKILL}`, import.meta.url),
+    "utf8",
+  );
   const settings = ".claude/settings.local.json";
-  const files = [PROJECT_FILE, ".mcp.json", settings, skill];
-  const [project, mcp, hook, ownSkill] = await Promise.all(
-    files.map((file) => readIfThere(join(root, file))),
-  );
-  const newSkill = await readIfThere(
-    fileURLToPath(new URL(`../skills/${SKILL}`, import.meta.url)),
-  );
+  const changes: Change[] = [];
+  const notes: string[] = [];
+
+  async function prepare(
+    file: string,
+    edit: (text: string | null) => string | null,
+    manual: string,
+  ) {
+    try {
+      const before = await readSetting(root, file);
+      const after = edit(before);
+      if (before !== null && after !== before)
+        await access(join(root, file), constants.W_OK);
+      changes.push({ file, before, after });
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      throw new Error(
+        `${file} — ${why}\nNothing was changed. Check this file and merge the following by hand if needed.\n${manual}`,
+      );
+    }
+  }
+
+  const project = await readSetting(root, PROJECT_FILE);
+  const known = project === null ? null : projectIn(project);
+  if (selected.has("claude")) {
+    const file = ".mcp.json";
+    await prepare(
+      file,
+      (text) => {
+        const next = editJson(text, file, withServer(file));
+        const used = JSON.parse(next ?? "{}").mcpServers[PRODUCT_NAME];
+        if (!isDeepStrictEqual(used, connection)) {
+          notes.push(
+            "",
+            `"${PRODUCT_NAME}" in .mcp.json was changed by someone, so it was kept. If the tools of ${PRODUCT_NAME} do not work, replace it with:`,
+            `"${PRODUCT_NAME}": ${JSON.stringify(connection)}`,
+          );
+        }
+        return next;
+      },
+      JSON.stringify({ mcpServers: { [PRODUCT_NAME]: connection } }, null, 2),
+    );
+  }
+  if (selected.has("codex")) {
+    await prepare(
+      ".codex/config.toml",
+      (text) => withCodexServer(text ?? ""),
+      codexConnection,
+    );
+  }
+  for (const tool of selected) {
+    const codex = tool === "codex";
+    const file = codex ? ".codex/hooks.json" : settings;
+    const group = codex ? codexHook : claudeHook;
+    await prepare(
+      file,
+      (text) => editJson(text, file, (json) => withHook(json, file, codex)),
+      JSON.stringify({ hooks: { PreToolUse: [group] } }, null, 2),
+    );
+    const skill = `${codex ? ".agents" : ".claude"}/skills/${SKILL}`;
+    await prepare(
+      skill,
+      (text) => {
+        const next = sharedSkill(text, bundled);
+        if (
+          next.replaceAll("\r\n", "\n") !== bundled.replaceAll("\r\n", "\n")
+        ) {
+          notes.push(
+            "",
+            `Your ${skill} differs from the one that comes with ${PRODUCT_NAME}. To get the new one, move yours aside and run this again.`,
+          );
+        }
+        return next;
+      },
+      bundled,
+    );
+  }
+
   const running = await findRunning(dataFolder());
-
-  const nextMcp = editJson(mcp ?? null, ".mcp.json", withServer(".mcp.json"));
-  const nextHook = editJson(hook ?? null, settings, withHook(settings));
-  const id = await findProject(
-    project ? projectIn(project) : null,
-    root,
-    wanted,
-  );
-
-  // Approved plans are saved there from now on.
+  const id = await findProject(known, root, wanted);
   if (running) await ask("PUT", `/projects/${id}/folder`, { folder: root });
-
-  const next: [string, string | null | undefined, string | null][] = [
-    [
-      PROJECT_FILE,
-      project,
-      project ?? `${JSON.stringify({ project: id }, null, 2)}\n`,
-    ],
-    [".mcp.json", mcp, nextMcp],
-    [settings, hook, nextHook],
-    [skill, ownSkill, ownSkill ?? newSkill],
-  ];
+  changes.unshift({
+    file: PROJECT_FILE,
+    before: project,
+    after: project ?? `${JSON.stringify({ project: id }, null, 2)}\n`,
+  });
   const said: string[] = [];
-  for (const [file, before, after] of next) {
+  for (const { file, before, after } of changes) {
     if (after === null || after === before) {
       said.push(`Kept     ${file}`);
       continue;
     }
     await mkdir(dirname(join(root, file)), { recursive: true });
     await writeFile(join(root, file), after);
-    said.push(`${before == null ? "Added  " : "Changed"}  ${file}`);
+    said.push(`${before === null ? "Added  " : "Changed"}  ${file}`);
   }
 
-  const used = JSON.parse(nextMcp ?? "{}").mcpServers[PRODUCT_NAME];
-  if (!isDeepStrictEqual(used, connection)) {
-    said.push(
-      "",
-      `"${PRODUCT_NAME}" in .mcp.json was changed by someone, so it was kept. If the tools of ${PRODUCT_NAME} do not work, replace it with:`,
-      `"${PRODUCT_NAME}": ${JSON.stringify(connection)}`,
-    );
-  }
-
-  const plain = (text: string | null | undefined) =>
-    text?.replaceAll("\r\n", "\n");
-  if (ownSkill && plain(ownSkill) !== plain(newSkill)) {
-    said.push(
-      "",
-      `Your ${skill} differs from the one that comes with ${PRODUCT_NAME}. To get the new one, delete yours and run this again.`,
-    );
-  }
-  if ((await git(root, "check-ignore", settings)) === null) {
-    said.push(
+  if (
+    selected.has("claude") &&
+    (await git(root, "check-ignore", settings)) === null
+  ) {
+    notes.push(
       "",
       `Add ${settings} to .gitignore. It holds paths that are only right on this computer.`,
     );
   }
   if (!running) {
-    said.push(
+    notes.push(
       "",
       `Run this again while ${PRODUCT_NAME} is running, so approved plans can be saved here.`,
     );
   }
-  return said;
+  if (selected.has("codex")) {
+    notes.push(
+      "",
+      `Make sure "${PRODUCT_NAME} --help" works on PATH. Open this repository in Codex and trust the project.`,
+      "Then open /hooks, review the apply_patch hook and trust it. The hook does nothing until you trust both.",
+      `Check /mcp for ${PRODUCT_NAME} and use $visual-plan to draft a plan.`,
+    );
+  }
+  return [...said, ...notes];
 }

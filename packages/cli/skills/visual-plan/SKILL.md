@@ -1,18 +1,18 @@
 ---
 name: visual-plan
 description: Plan a change as a graph that a person approves before any code is written. Use it first whenever you are asked to build, add, change, fix or remove something in this repository, and whenever an edit is denied because there is no approved plan. It decides whether the change needs a plan at all.
-allowed-tools: mcp__planner__search_plans mcp__planner__start_plan mcp__planner__propose_revision mcp__planner__get_plan mcp__planner__list_comments mcp__planner__reply_comment mcp__planner__get_glossary mcp__planner__suggest_term mcp__planner__read_plan_text mcp__planner__approve_in_chat Bash(git branch --show-current) Bash(git rev-parse HEAD)
 ---
 
 # Visual plan
 
 Code in this repository is edited only with an approved plan or a declared patch.
-A hook checks this before every edit. Do not work around it, for example by
-writing files from a shell command.
+A hook checks the editing tools. Do not work around it by writing files with
+shell commands.
 
-If the `planner` tools are missing, stop. Ask the person to run `planner init` in
-this repository and to connect again with `/mcp`. When a tool says that the
-planner is not running, ask them to run `planner start`.
+If the `planner` tools are missing, stop. Ask the person to run
+`planner init --for <tool>` with their coding tool's name in this repository,
+then reopen it and check the connection. When the planner is not running,
+ask them to run `planner start`.
 
 ## 1. Choose the size
 
@@ -20,7 +20,7 @@ Look at the code first, then pick the smallest size that fits.
 
 | Size | When | What to do |
 | --- | --- | --- |
-| Small patch | A typo, a wording change, a version bump, or a fix of a few lines that changes no behavior anyone relies on | No plan. Call `declare_patch`, then edit. |
+| Small patch | A typo, a wording change, a version bump, or a fix of a few lines that changes no behavior anyone relies on | Explain why it qualifies and ask the person before calling `declare_patch`. |
 | Small change | One part of the system changes, and it can be explained in a few steps | A plan with one node |
 | Feature | Several parts change or connect | A plan with the full graph, at most 30 nodes |
 
@@ -28,7 +28,8 @@ A new API, table, queue or permission always needs a plan, however small the
 code is. When you are unsure between two sizes, take the larger one.
 
 `declare_patch` needs the output of `git branch --show-current` and
-`git rev-parse HEAD`. It lasts until the next commit. If the change grows while
+`git rev-parse HEAD` (use `none` before the first commit). Only edit after
+the tool accepts the patch. It lasts until the next commit. If the change grows while
 you work, stop and make a plan.
 
 ## 2. Read before you draft

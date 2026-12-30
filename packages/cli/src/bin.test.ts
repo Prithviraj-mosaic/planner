@@ -84,6 +84,35 @@ test("agent.INIT.1, agent.HOOK.1, agent.CODEX.1, agent.GUARD.1: a new repository
   expect(decision.permissionDecisionReason).not.toMatch(/claude|visual-plan/i);
 });
 
+test("agent.CODEX.3: init --for codex installs just the project files, then explains both trust decisions", async () => {
+  const repository = join(folder, "codex-only");
+  await promisify(execFile)("git", ["init", "-q", repository]);
+  const { stdout } = await run("init", "--for", "codex", repository);
+  expect(stdout).toMatch(
+    /trust the project[\s\S]+\/hooks[\s\S]+does nothing until/,
+  );
+  expect(stdout).not.toContain(".claude");
+  for (const file of [
+    ".mcp.json",
+    ".claude/settings.local.json",
+    ".claude/skills/visual-plan/SKILL.md",
+  ]) {
+    await expect(readFile(join(repository, file))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  }
+  const config = await readFile(join(repository, ".codex/config.toml"), "utf8");
+  expect(config).toBe(
+    '[mcp_servers.planner]\ncommand = "planner"\nargs = ["mcp"]\n',
+  );
+  const hook = await readFile(join(repository, ".codex/hooks.json"), "utf8");
+  expect(hook).toBe((await run("hook", "codex", "--config")).stdout);
+  expect(hook).not.toContain(folder);
+  const again = await run("init", repository, "--for", "codex");
+  expect(again.stdout.match(/^Kept/gm)).toHaveLength(4);
+  expect(again.stdout).not.toMatch(/Added|Changed/);
+});
+
 test("agent.CODEX.2: the installed hook refuses with JSON if planner is missing", async () => {
   const { stdout } = await run("hook", "codex", "--config");
   const [group] = JSON.parse(stdout).hooks.PreToolUse;

@@ -12,15 +12,17 @@ const tools = ["mcp.ts", "agentConnection.ts"].flatMap((file) =>
 );
 const words = skill.replace(/\s+/g, " ");
 
-test("agent.SKILL.1: the skill names every tool, and asks first only for a patch", () => {
+test("agent.SKILL.1: the skill names every tool and asks before declaring a patch", () => {
   expect(tools.length).toBeGreaterThan(8);
-  const allowed = [...skill.matchAll(/mcp__planner__(\w+)/g)].map(
-    (match) => match[1],
-  );
-  expect(allowed.sort()).toEqual(
-    tools.filter((tool) => tool !== "declare_patch").sort(),
-  );
+  expect(words).toContain("ask the person before calling `declare_patch`");
   for (const tool of tools) expect(skill).toContain(`\`${tool}\``);
+});
+
+test("agent.SKILL.4: the shared skill needs no tool-specific commands or permission syntax", () => {
+  expect(skill).not.toMatch(
+    /allowed-tools:|mcp__|Bash\(|\/mcp\b|\.claude\/|\.codex\//,
+  );
+  expect(skill).toContain("planner init --for");
 });
 
 test("agent.SKILL.2: the skill has the size rules that the server enforces", () => {
