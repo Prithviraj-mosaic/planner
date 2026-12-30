@@ -1,5 +1,6 @@
 import { PRODUCT_NAME } from "@planner/schema";
 import { type ReactNode, useState } from "react";
+import { Icon } from "./icons.tsx";
 import { useNarrow } from "./narrow.ts";
 
 /** Remembers in this browser whether a panel is open. */
@@ -77,21 +78,7 @@ export function SidePanel({
         }`}
         onClick={() => onChange(!open)}
       >
-        <svg
-          viewBox="0 0 24 24"
-          className="size-5 fill-none stroke-current stroke-2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path
-            d={
-              pointsLeft
-                ? "m11 7-5 5 5 5M18 7l-5 5 5 5"
-                : "m13 7 5 5-5 5M6 7l5 5-5 5"
-            }
-          />
-        </svg>
+        <Icon name={pointsLeft ? "hideLeft" : "hideRight"} />
         {hasNews && (
           <span className="absolute -top-1 -right-1 size-2.5 rounded-full bg-badge" />
         )}

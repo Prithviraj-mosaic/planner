@@ -5,6 +5,7 @@ import {
   type ReactNode,
   useId,
 } from "react";
+import { Icon, type IconName } from "./icons.tsx";
 import { goTo } from "./route.ts";
 import { type ShortcutId, useKeys } from "./shortcuts/shortcuts.ts";
 
@@ -39,6 +40,31 @@ export function Button({
       className={`rounded-md border px-3 py-1.5 text-sm font-medium disabled:cursor-default disabled:opacity-40 ${BUTTON_LOOKS[kind]} ${className}`}
       {...props}
     />
+  );
+}
+
+/** For the className of a button that has an icon in front of its text. */
+export const withIcon = "flex shrink-0 items-center gap-1.5 whitespace-nowrap";
+
+type IconButtonProps = {
+  icon: IconName;
+  /** What it does and to what, as nothing else says it. */
+  label: string;
+  onClick: () => void;
+};
+
+// icons.HOME.3, icons.HOME.4
+/** A button that shows only an icon. */
+export function IconButton({ icon, label, onClick }: IconButtonProps) {
+  return (
+    <Button
+      kind="quiet"
+      aria-label={label}
+      className="flex size-9 shrink-0 items-center justify-center px-0! hover:border-control"
+      onClick={onClick}
+    >
+      <Icon name={icon} />
+    </Button>
   );
 }
 

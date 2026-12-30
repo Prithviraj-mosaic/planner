@@ -1,4 +1,5 @@
 import { type ReactNode, useId, useRef } from "react";
+import { Icon } from "./icons.tsx";
 import { type ShortcutId, useKeys } from "./shortcuts/shortcuts.ts";
 import { Button } from "./ui.tsx";
 
@@ -16,13 +17,8 @@ export function MoreMenu({ children }: { children: ReactNode }) {
         title="More"
         className="flex size-9 shrink-0 md:order-last items-center justify-center rounded-md hover:bg-hover"
       >
-        <svg viewBox="0 0 24 24" className="size-5" aria-hidden="true">
-          <path
-            className="fill-none stroke-current stroke-3"
-            strokeLinecap="round"
-            d="M5 12h.01M12 12h.01M19 12h.01"
-          />
-        </svg>
+        {/* Dots need a thicker line than other icons to be seen. */}
+        <Icon name="more" className="stroke-3!" />
       </button>
       {/* The browser closes it on a tap outside it or on Escape. */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the buttons in it are what is used */}

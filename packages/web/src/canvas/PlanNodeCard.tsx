@@ -8,6 +8,7 @@ import {
 import { Handle, type Node, type NodeProps, Position } from "@xyflow/react";
 import { CommentCount } from "../comments/CommentCount.tsx";
 import { Explained } from "../glossary/Explained.tsx";
+import { Icon } from "../icons.tsx";
 import { StateLabel } from "../trace/StateLabel.tsx";
 import { CHANGES, ChangeLabel } from "./changes.tsx";
 import { NodeIcon } from "./nodeKinds.tsx";
@@ -90,13 +91,7 @@ export function PlanNodeCard({ data, selected }: NodeProps<PlanFlowNode>) {
             onToggle(node.id);
           }}
         >
-          <svg
-            viewBox="0 0 24 24"
-            className={`size-5 fill-none stroke-current stroke-2 ${expanded ? "rotate-180" : ""}`}
-            aria-hidden="true"
-          >
-            <path d="m6 9 6 6 6-6" />
-          </svg>
+          <Icon name="down" className={expanded ? "rotate-180" : ""} />
         </button>
       </div>
       {expanded && (
