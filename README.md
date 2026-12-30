@@ -102,6 +102,29 @@ Codex checks every affected repository, including deletions and both paths
 of a move. An unconnected target, an unreadable patch or an unavailable
 planner blocks the whole patch.
 
+#### Check the setup
+
+Run `planner doctor` from anywhere in the repository. It checks the local
+server, the registered folder, the command on your PATH and each installed
+tool's MCP connection, planning skill and edit hook. It reads the settings
+without running their commands, printing their contents or changing files.
+
+```sh
+planner doctor                       # check detected tools
+planner doctor --for codex           # require the Codex setup
+planner doctor ../shop --for claude,codex
+```
+
+`Missing` and `Check` identify problems and give a repair command. They
+set the exit code to 1. A tool you haven't installed is optional unless you
+select it. If neither tool is set up, the report lists both setup commands.
+Review a `Custom` skill yourself. The check can recognize its header but
+cannot verify its instructions.
+
+An exit code of 0 means the local checks passed. Confirm the connection
+inside the tool with `/mcp`. Only Codex can show whether you trust the
+project and its hook. Check [both trust decisions](#codex) before editing.
+
 ### 3. Ask for a feature
 
 Start your coding tool in the repository on a new branch and ask for a change.
@@ -222,7 +245,7 @@ itself. The job uses Node 26 from this step on.
 | Problem | What to do |
 | --- | --- |
 | Claude Code has no `planner` tools | Check that `planner --help` works in a new terminal, run `init` again, then connect again with `/mcp` |
-| Codex has no `planner` tools or allows an unexpected edit | Check `planner --help` in a new terminal, rerun `planner init --for codex`, reopen the project and check [both trust decisions](#codex) |
+| Codex has no `planner` tools or allows an unexpected edit | Run `planner doctor --for codex`, follow its repair instructions and check [both trust decisions](#codex) |
 | A `planner` tool says that the planner is not running | Run `pnpm start` and ask again. You do not need to connect again |
 | Every edit asks for permission, because the planner is not running | Run `pnpm start` |
 | Edits are refused | Approve the newest version of the plan |

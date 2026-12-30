@@ -83,6 +83,20 @@ program
       console.log(line);
   });
 
+// agent.DOCTOR.1
+program
+  .command("doctor [folder]")
+  .description(
+    "Check the server and repository setup without changing anything.",
+  )
+  .option("--for <tools>", "check only claude, codex or claude,codex")
+  .action(async (folder = ".", options: { for?: string }) => {
+    const { doctor } = await import("./doctor.ts");
+    const report = await doctor(folder, options.for);
+    console.log(report.lines.join("\n"));
+    if (!report.ok) process.exitCode = 1;
+  });
+
 // backup.DATA.1
 program
   .command("backup [file]")

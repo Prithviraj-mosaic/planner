@@ -25,6 +25,37 @@ type Json = Record<string, unknown>;
 const SKILL = "visual-plan/SKILL.md";
 const bin = fileURLToPath(new URL("./bin.ts", import.meta.url));
 
+/** Both init and doctor use the same destinations and tool selection. */
+export const toolFiles = {
+  claude: {
+    name: "Claude Code",
+    connection: ".mcp.json",
+    hook: ".claude/settings.local.json",
+    skill: `.claude/skills/${SKILL}`,
+  },
+  codex: {
+    name: "Codex",
+    connection: ".codex/config.toml",
+    hook: ".codex/hooks.json",
+    skill: `.agents/skills/${SKILL}`,
+  },
+};
+export type Tool = keyof typeof toolFiles;
+
+export function selectTools(tools: string) {
+  const selected = new Set<Tool>();
+  for (const tool of tools.split(",").map((name) => name.trim())) {
+    if (tool !== "claude" && tool !== "codex") {
+      throw new Error("Use --for claude, --for codex or --for claude,codex.");
+    }
+    selected.add(tool);
+  }
+  return selected;
+}
+
+export const bundledSkill = () =>
+  readFile(new URL(`../skills/${SKILL}`, import.meta.url), "utf8");
+
 /** Says whether an object from someone else's file can be added to. */
 function part(owner: Json, key: string, file: string): Json {
   const value = owner[key] === undefined ? {} : owner[key];
@@ -54,7 +85,11 @@ function editJson(
 }
 
 /** The command that finds the planner. It holds no path of this computer. */
-const connection = { type: "stdio", command: PRODUCT_NAME, args: ["mcp"] };
+export const connection = {
+  type: "stdio",
+  command: PRODUCT_NAME,
+  args: ["mcp"],
+};
 
 /**
  * Whether a connection is exactly as this program wrote it before, when agents
@@ -84,7 +119,7 @@ const withServer = (file: string) => (json: Json) => {
   return { ...json, mcpServers: { ...servers, [PRODUCT_NAME]: connection } };
 };
 
-const claudeHook = {
+export const claudeHook = {
   matcher: "Edit|Write|NotebookEdit",
   hooks: [
     {
@@ -189,7 +224,11 @@ type Change = { file: string; before: string | null; after: string | null };
 // agent.TOOLS.2
 /** Verify the destination before creating a project or writing any files.
  * In particular, never follow a repository link into personal settings. */
-async function readSetting(root: string, file: string) {
+export async function readSetting(
+  root: string,
+  file: string,
+  mode: "init" | "doctor",
+) {
   const path = join(root, file);
   let current = root;
   for (const name of file.split("/")) {
@@ -200,7 +239,7 @@ async function readSetting(root: string, file: string) {
       throw error;
     });
     if (!entry) {
-      await access(parent, constants.W_OK);
+      if (mode === "init") await access(parent, constants.W_OK);
       return null;
     }
     if (
@@ -216,7 +255,7 @@ async function readSetting(root: string, file: string) {
 
 // agent.SKILL.4
 /** Upgrade only the bundled version that had Claude-specific permissions. */
-function sharedSkill(before: string | null, bundled: string) {
+export function sharedSkill(before: string | null, bundled: string) {
   if (before === null) return bundled;
   const hash = createHash("sha256")
     .update(before.replaceAll("\r\n", "\n"))
@@ -234,20 +273,12 @@ export async function init(
   wanted?: string,
   tools = "claude",
 ): Promise<string[]> {
-  const selected = new Set(tools.split(",").map((tool) => tool.trim()));
-  for (const tool of selected) {
-    if (tool !== "claude" && tool !== "codex") {
-      throw new Error("Use --for claude, --for codex or --for claude,codex.");
-    }
-  }
+  const selected = selectTools(tools);
   const top = await git(resolve(place), "rev-parse", "--show-toplevel");
   if (!top) throw new Error(`${resolve(place)} is not in a Git repository.`);
   const root = resolve(top);
-  const bundled = await readFile(
-    new URL(`../skills/${SKILL}`, import.meta.url),
-    "utf8",
-  );
-  const settings = ".claude/settings.local.json";
+  const bundled = await bundledSkill();
+  const settings = toolFiles.claude.hook;
   const changes: Change[] = [];
   const notes: string[] = [];
 
@@ -257,7 +288,7 @@ export async function init(
     manual: string,
   ) {
     try {
-      const before = await readSetting(root, file);
+      const before = await readSetting(root, file, "init");
       const after = edit(before);
       if (before !== null && after !== before)
         await access(join(root, file), constants.W_OK);
@@ -270,10 +301,10 @@ export async function init(
     }
   }
 
-  const project = await readSetting(root, PROJECT_FILE);
+  const project = await readSetting(root, PROJECT_FILE, "init");
   const known = project === null ? null : projectIn(project);
   if (selected.has("claude")) {
-    const file = ".mcp.json";
+    const file = toolFiles.claude.connection;
     await prepare(
       file,
       (text) => {
@@ -293,21 +324,20 @@ export async function init(
   }
   if (selected.has("codex")) {
     await prepare(
-      ".codex/config.toml",
+      toolFiles.codex.connection,
       (text) => withCodexServer(text ?? ""),
       codexConnection,
     );
   }
   for (const tool of selected) {
     const codex = tool === "codex";
-    const file = codex ? ".codex/hooks.json" : settings;
+    const { hook: file, skill } = toolFiles[tool];
     const group = codex ? codexHook : claudeHook;
     await prepare(
       file,
       (text) => editJson(text, file, (json) => withHook(json, file, codex)),
       JSON.stringify({ hooks: { PreToolUse: [group] } }, null, 2),
     );
-    const skill = `${codex ? ".agents" : ".claude"}/skills/${SKILL}`;
     await prepare(
       skill,
       (text) => {

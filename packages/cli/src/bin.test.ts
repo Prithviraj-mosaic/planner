@@ -1,7 +1,7 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -111,6 +111,46 @@ test("agent.CODEX.3: init --for codex installs just the project files, then expl
   const again = await run("init", repository, "--for", "codex");
   expect(again.stdout.match(/^Kept/gm)).toHaveLength(4);
   expect(again.stdout).not.toMatch(/Added|Changed/);
+});
+
+test("agent.DOCTOR.1, agent.DOCTOR.2: doctor checks the live server and reports Codex trust as a manual step", async () => {
+  const repository = join(folder, "doctor");
+  const git = promisify(execFile);
+  await git("git", ["init", "-q", "-b", "feature", repository]);
+  await run("init", "--for", "codex", repository);
+  const { secret } = JSON.parse(
+    await readFile(join(folder, "running.json"), "utf8"),
+  );
+  const name = process.platform === "win32" ? "planner.cmd" : "planner";
+  await writeFile(join(folder, name), "exit 12\n", { mode: 0o755 });
+  const check = (...args: string[]) =>
+    promisify(execFile)(process.execPath, [bin, "doctor", ...args], {
+      cwd: join(repository, ".codex"),
+      env: { ...env, PATH: folder + delimiter + env.PATH },
+    });
+  const { stdout, stderr } = await check();
+  expect(stdout).toContain("matches this folder");
+  expect(stdout).toContain("Optional");
+  expect(stdout).toContain("Cannot verify Codex trust");
+  expect(stdout).toContain("/hooks");
+  expect(stdout + stderr).not.toContain(secret);
+  await expect(check("--for", "claude")).rejects.toMatchObject({
+    code: 1,
+    stdout: expect.stringContaining("planner init --for claude"),
+  });
+  await run("init", "--for", "claude,codex", repository);
+  expect((await check()).stdout.match(/OK +Edit hook/g)).toHaveLength(2);
+  const other = join(folder, "other");
+  await git("git", ["init", "-q", other]);
+  await writeFile(
+    join(other, "planner.json"),
+    await readFile(join(repository, "planner.json")),
+  );
+  await run("init", "--for", "codex", other);
+  await expect(check("--for", "codex")).rejects.toMatchObject({
+    code: 1,
+    stdout: expect.stringContaining("different folder"),
+  });
 });
 
 test("agent.CODEX.2: the installed hook refuses with JSON if planner is missing", async () => {
