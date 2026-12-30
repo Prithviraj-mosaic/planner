@@ -1,14 +1,12 @@
-import type { EditAnswer } from "@planner/schema";
-import { PRODUCT_NAME } from "@planner/schema/product";
-import { dataFolder, findRunning } from "@planner/server";
-import { findPlace, findRepository, PROJECT_FILE } from "./repository.ts";
+import { resolve } from "node:path";
+import { checkEdit } from "./edit.ts";
 
 type ToolCall = {
   cwd?: string;
   tool_input?: { file_path?: string; notebook_path?: string };
 };
 
-const decide = (permissionDecision: "deny" | "ask", reason: string) => ({
+export const decide = (permissionDecision: "deny" | "ask", reason: string) => ({
   hookSpecificOutput: {
     hookEventName: "PreToolUse",
     permissionDecision,
@@ -32,27 +30,10 @@ export async function preEdit(input: string) {
     const { tool_input, cwd }: ToolCall = JSON.parse(input);
     const path = tool_input?.file_path ?? tool_input?.notebook_path ?? cwd;
     if (!path) return ask("The edit names no file.");
-    const repository = await findRepository(path);
-    if (!repository) return null; // Not in a repository that uses the planner.
-    const { branch, commit } = await findPlace(repository.root);
-    if (!branch) return ask("No Git branch is checked out.");
-    const running = await findRunning(dataFolder());
-    if (!running) {
-      return ask(
-        `${PRODUCT_NAME} is not running. Start it with "${PRODUCT_NAME} start".`,
-      );
-    }
-    const { projectId } = repository;
-    const query = new URLSearchParams({ projectId, branch, commit });
-    const response = await fetch(`${running.url}/api/local/may-edit?${query}`, {
-      headers: { "x-planner-secret": running.secret },
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) return ask(`${PRODUCT_NAME} could not answer.`);
-    const { allowed, reason } = (await response.json()) as EditAnswer;
-    return allowed ? null : decide("deny", reason);
-  } catch (error) {
-    const why = error instanceof Error ? error.message : String(error);
-    return ask(why.startsWith(PROJECT_FILE) ? why : `It failed: ${why}.`);
+    const answer = await checkEdit([resolve(cwd ?? ".", path)], "ignore");
+    if (answer.state === "unknown") return ask(answer.reason);
+    return answer.state === "refused" ? decide("deny", answer.reason) : null;
+  } catch {
+    return ask("Could not read the edit.");
   }
 }

@@ -16,6 +16,7 @@ import type { EditAnswer } from "@planner/schema";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { check } from "./check.ts";
 import { findPlanner } from "./connection.ts";
+import { checkEdit } from "./edit.ts";
 import { preEdit } from "./hook.ts";
 import { init } from "./init.ts";
 
@@ -43,14 +44,16 @@ afterEach(async () => {
 
 /** Stands in for the running server. The real one is tested in its package. */
 async function serve(
-  edit: EditAnswer,
+  edit: EditAnswer | ((url: URL) => unknown),
   projects: { id: string; name: string }[] = [],
 ) {
   server = createServer(async (request, response) => {
     const url = new URL(request.url ?? "", "http://127.0.0.1");
     asked.push(url);
     let answer: unknown = { name: "planner" };
-    if (url.pathname.endsWith("/may-edit")) answer = edit;
+    if (url.pathname.endsWith("/may-edit")) {
+      answer = typeof edit === "function" ? edit(url) : edit;
+    }
     if (url.pathname.endsWith("/projects")) {
       answer = projects;
       if (request.method === "POST") {
@@ -87,7 +90,7 @@ async function edit(file = join(repo, "src", "new", "file.ts")) {
     : null;
 }
 
-test("agent.HOOK.1: an approved plan or a patch raises no objection", async () => {
+test("agent.HOOK.1, agent.GUARD.1: an approved plan or a patch raises no objection", async () => {
   await connect();
   await serve({ allowed: true, reason: "" });
   expect(await edit()).toBeNull();
@@ -95,17 +98,17 @@ test("agent.HOOK.1: an approved plan or a patch raises no objection", async () =
   expect(query).toEqual({ projectId: PROJECT, branch: "main", commit: "none" });
 });
 
-test("agent.HOOK.1: without an approved plan the edit is denied with what to do", async () => {
+test("agent.HOOK.1, agent.GUARD.1: without an approved plan the edit is denied with what to do", async () => {
   await connect();
   await serve({ allowed: false, reason: "Call start_plan." });
   expect(await edit()).toEqual(["deny", "Call start_plan."]);
 });
 
-test("agent.HOOK.1: the person decides when the server is off", async () => {
+test("agent.HOOK.1, agent.GUARD.1: the person decides when the server is off", async () => {
   await connect();
   const [decision, reason] = (await edit()) ?? [];
   expect(decision).toBe("ask");
-  expect(reason).toContain('Start it with "planner start"');
+  expect(reason).toContain('start it with "planner start"');
 });
 
 test("agent.HOOK.1: the person decides when the answer cannot be known", async () => {
@@ -122,6 +125,38 @@ test("agent.HOOK.1: files outside a connected repository are left alone", async 
   expect(await edit()).toBeNull();
   await connect();
   expect(await edit(join(folder, "elsewhere.ts"))).toBeNull();
+  expect(asked).toEqual([]);
+});
+
+test("agent.GUARD.2: check each checkout once, even for the same project", async () => {
+  await connect();
+  const other = join(folder, "other");
+  await run("git", ["init", "-q", "-b", "other", other]);
+  await writeFile(
+    join(other, "planner.json"),
+    JSON.stringify({ project: PROJECT }),
+  );
+  await serve((url) => ({
+    allowed: url.searchParams.get("branch") === "main",
+    reason: "Wait for approval on other.",
+  }));
+  const paths = [join(repo, "a.ts"), join(repo, "b.ts"), join(other, "c.ts")];
+  expect(await checkEdit(paths)).toEqual({
+    state: "refused",
+    reason: "Wait for approval on other.",
+  });
+  expect(
+    asked
+      .filter((url) => url.pathname.endsWith("/may-edit"))
+      .map((url) => url.searchParams.get("branch")),
+  ).toEqual(["main", "other"]);
+});
+
+test("agent.GUARD.1: an unreadable project cannot inherit its parent's approval", async () => {
+  await connect();
+  await serve({ allowed: true, reason: "" });
+  await mkdir(join(repo, "nested", "planner.json"), { recursive: true });
+  expect((await edit("nested/a.ts"))?.[0]).toBe("ask");
   expect(asked).toEqual([]);
 });
 

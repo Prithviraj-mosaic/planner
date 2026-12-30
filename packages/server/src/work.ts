@@ -89,7 +89,7 @@ export function declarePatch(
   });
 }
 
-// agent.HOOK.1
+// agent.HOOK.1, agent.GUARD.3
 /**
  * Says whether code may be edited on a branch. The newest plan or patch there
  * counts. A patch from before the last commit is over, so the one before it
@@ -107,7 +107,7 @@ export async function mayEdit(
     .where(eq(projects.id, projectId));
   if (project?.deletedAt) {
     return no(
-      `The project of this repository was deleted in ${PRODUCT_NAME}. Stop and tell the person. They can bring it back by running "${PRODUCT_NAME} init" here, or stop using ${PRODUCT_NAME} by removing its hook from .claude/settings.local.json.`,
+      `The project of this repository was deleted in ${PRODUCT_NAME}. Stop and tell the person. They can bring it back by running "${PRODUCT_NAME} init" here, or remove the ${PRODUCT_NAME} hook from their coding tool.`,
     );
   }
   const rows = await db
@@ -127,7 +127,7 @@ export async function mayEdit(
   // plan.REMOVE.1: a plan that was put away allows nothing.
   if (!current || current.archivedAt || current.deletedAt) {
     return no(
-      `There is no approved plan for the branch "${branch}". Use the visual-plan skill: call start_plan and propose_revision, share the link and stop until a person approves. If the change is a small patch, call declare_patch with the reason instead.`,
+      `There is no approved plan for the branch "${branch}". Call start_plan and propose_revision, share the link and stop until a person approves. If the change is a small patch, call declare_patch with the reason instead.`,
     );
   }
   if (!current.planId) {
