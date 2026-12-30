@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { PRODUCT_NAME } from "@planner/schema/product";
 import { git } from "@planner/server/git";
@@ -16,6 +16,29 @@ export async function readIfThere(file: string): Promise<string | null> {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
   }
+}
+
+// agent.TOOLS.2
+/** Do not install tool settings through a link into another project. */
+export async function readSetting(root: string, file: string) {
+  const path = join(root, file);
+  let current = root;
+  for (const name of file.split("/")) {
+    current = join(current, name);
+    const entry = await lstat(current).catch((error) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (!entry) return null;
+    if (
+      current === path
+        ? !entry.isFile() || entry.nlink > 1
+        : !entry.isDirectory()
+    ) {
+      throw new Error(`Check ${file} for links or an unexpected file type.`);
+    }
+  }
+  return readIfThere(path);
 }
 
 /** The project ID in a project file. */

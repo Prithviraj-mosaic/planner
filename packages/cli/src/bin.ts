@@ -7,6 +7,8 @@ import { AlreadyRunning, DEFAULT_PORT, dataFolder } from "@planner/server";
 import { Command, InvalidArgumentError } from "commander";
 import type { BackupOptions } from "./backup.ts";
 import type { CheckCommand } from "./check.ts";
+import type { InitOptions } from "./init.ts";
+import type { ToolId } from "./tools.ts";
 
 const webFolder = fileURLToPath(new URL("../../web/dist", import.meta.url));
 
@@ -71,30 +73,48 @@ program
     }
   });
 
-// agent.INIT.1
+const TOOLS: ToolId[] = ["claude", "codex", "opencode", "other"];
+
+function toTools(value: string): ToolId[] {
+  const names = value.split(",").map((name) => name.trim().toLowerCase());
+  const known = TOOLS.filter((tool) => names.includes(tool));
+  if (names.some((name) => !TOOLS.includes(name as ToolId))) {
+    throw new InvalidArgumentError(`Use one or more of: ${TOOLS.join(",")}`);
+  }
+  return known;
+}
+
+// agent.INIT.1, agent.TOOLS.1
 program
   .command("init [folder]")
-  .description("Connect a Git repository to a project and its coding tools.")
-  .option("--for <tools>", "claude, codex or claude,codex (default: claude)")
+  .description("Connect a Git repository to a project and to coding tools.")
   .option("--project <name>", "use this project instead of making one")
-  .action(async (folder = ".", options: { project?: string; for?: string }) => {
+  .option(
+    "--for <tools>",
+    `the coding tools to set up, such as claude,codex (${TOOLS.join(", ")})`,
+    toTools,
+    ["claude"],
+  )
+  .option("--commit-check", "also refuse commits without an approved plan")
+  .action(async (folder = ".", options: InitOptions) => {
     const { init } = await import("./init.ts");
-    for (const line of await init(folder, options.project, options.for))
-      console.log(line);
+    for (const line of await init(folder, options)) console.log(line);
   });
 
 // agent.DOCTOR.1
 program
   .command("doctor [folder]")
-  .description(
-    "Check the server and repository setup without changing anything.",
+  .description("Say what is set up for each coding tool, and how to fix it.")
+  .option(
+    "--for <tools>",
+    "require the selected coding tools, such as claude,codex",
+    toTools,
   )
-  .option("--for <tools>", "check only claude, codex or claude,codex")
-  .action(async (folder = ".", options: { for?: string }) => {
+  .action(async (folder = ".", options: { for?: ToolId[] }) => {
     const { doctor } = await import("./doctor.ts");
-    const report = await doctor(folder, options.for);
-    console.log(report.lines.join("\n"));
-    if (!report.ok) process.exitCode = 1;
+    const { healthy, said } = await doctor(folder, options.for);
+    for (const line of said) console.log(line);
+    if (!healthy) process.exitCode = 1;
   });
 
 // backup.DATA.1
@@ -141,36 +161,51 @@ program
 
 const hook = program
   .command("hook")
-  .description("What coding tools run on their own.");
+  .description("What coding tools and Git run on their own.");
 
 // agent.HOOK.1
 hook
   .command("pre-edit")
-  .description("Decide on an edit, given as JSON on standard input.")
+  .description("Decide on an edit by Claude Code, given on standard input.")
   .action(async () => {
     const { preEdit } = await import("./hook.ts");
     const answer = await preEdit(await text(process.stdin));
     if (answer) console.log(JSON.stringify(answer));
   });
-
-// agent.CODEX.1, agent.CODEX.2
 hook
   .command("codex")
-  .description("Decide on a Codex apply_patch edit given on standard input.")
-  .option("--config", "print the hook for .codex/hooks.json and exit")
-  .action(async ({ config }) => {
-    const { codexHook, preCodex } = await import("./codex.ts");
+  .description("Decide on a patch by Codex, given on standard input.")
+  .option(
+    "--config",
+    "Print the Codex hook configuration without reading a patch.",
+  )
+  .action(async ({ config }: { config?: boolean }) => {
+    const { beforePatch, codexGroup } = await import("./codex.ts");
     if (config) {
       console.log(
-        JSON.stringify({ hooks: { PreToolUse: [codexHook] } }, null, 2),
+        JSON.stringify({ hooks: { PreToolUse: [codexGroup] } }, null, 2),
       );
       return;
     }
-    // Let the launcher refuse before Codex's own hook timeout expires.
-    const timeout = setTimeout(() => process.exit(1), 15_000).unref();
-    const answer = await preCodex(await text(process.stdin));
-    clearTimeout(timeout);
-    if (answer) console.log(JSON.stringify(answer));
+    const answer = await beforePatch(await text(process.stdin));
+    if (answer) console.log(answer);
+  });
+hook
+  .command("opencode")
+  .description("Decide on an edit by OpenCode, given on standard input.")
+  .action(async () => {
+    const { beforeTool } = await import("./opencode.ts");
+    console.log(JSON.stringify(await beforeTool(await text(process.stdin))));
+  });
+hook
+  .command("commit")
+  .description("Decide on a commit in this folder.")
+  .action(async () => {
+    const { beforeCommit } = await import("./commit.ts");
+    const reason = await beforeCommit(process.cwd());
+    if (!reason) return;
+    console.error(reason);
+    process.exitCode = 1;
   });
 
 try {
