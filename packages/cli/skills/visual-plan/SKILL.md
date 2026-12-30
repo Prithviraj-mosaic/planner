@@ -7,12 +7,12 @@ allowed-tools: mcp__planner__search_plans mcp__planner__start_plan mcp__planner_
 # Visual plan
 
 Code in this repository is edited only with an approved plan or a declared patch.
-A hook checks this before every edit. Do not work around it, for example by
-writing files from a shell command.
+Where the coding tool allows it, this is checked before every edit. Do not work
+around it, for example by writing files from a shell command.
 
-If the `planner` tools are missing, stop. Ask the person to run `planner init` in
-this repository and to connect again with `/mcp`. When a tool says that the
-planner is not running, ask them to run `planner start`.
+If the `planner` tools are missing, stop. Ask the person to run `planner doctor`
+in this repository, which says what to fix, and then to start a new session. When
+a tool says that the planner is not running, ask them to run `planner start`.
 
 ## 1. Choose the size
 

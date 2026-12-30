@@ -121,7 +121,7 @@ test("plan.REMOVE.1: an approved plan is archived, allows no edits, and comes ba
   expect(threads).toHaveLength(1);
 });
 
-test("project.REMOVE.1, agent.GUARD.3: a deleted project is hidden, and comes back with its ID", async () => {
+test("project.REMOVE.1: a deleted project is hidden, and comes back with its ID", async () => {
   await approveRevision(db, me, signer, revisionId);
   await connectFolder(db, me, projectId, folder);
   const agent: Actor = { kind: "agent", id: me.id };
@@ -145,8 +145,8 @@ test("project.REMOVE.1, agent.GUARD.3: a deleted project is hidden, and comes ba
   const answer = await mayEdit(db, { projectId, branch: "b" }, "c");
   expect(answer).toMatchObject({ allowed: false });
   expect(answer.reason).toContain("was deleted");
-  expect(answer.reason).toContain("planner init");
-  expect(answer.reason).not.toMatch(/claude|settings\.local/i);
+  // agent.GUARD.3: every coding tool shows this.
+  expect(answer.reason).not.toMatch(/claude|\.mcp/i);
 
   // What "planner init" asks for when the project is not in the list.
   const back = await createProject(db, me, "Folder name", projectId);

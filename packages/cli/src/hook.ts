@@ -1,12 +1,12 @@
 import { resolve } from "node:path";
-import { checkEdit } from "./edit.ts";
+import { checkEdit } from "./editCheck.ts";
 
 type ToolCall = {
   cwd?: string;
   tool_input?: { file_path?: string; notebook_path?: string };
 };
 
-export const decide = (permissionDecision: "deny" | "ask", reason: string) => ({
+const decide = (permissionDecision: "deny" | "ask", reason: string) => ({
   hookSpecificOutput: {
     hookEventName: "PreToolUse",
     permissionDecision,
@@ -26,14 +26,18 @@ export async function preEdit(input: string) {
       "ask",
       `${why} So it is not known whether this edit has an approved plan. Allow it anyway?`,
     );
+  let path: string | undefined;
   try {
     const { tool_input, cwd }: ToolCall = JSON.parse(input);
-    const path = tool_input?.file_path ?? tool_input?.notebook_path ?? cwd;
-    if (!path) return ask("The edit names no file.");
-    const answer = await checkEdit([resolve(cwd ?? ".", path)], "ignore");
-    if (answer.state === "unknown") return ask(answer.reason);
-    return answer.state === "refused" ? decide("deny", answer.reason) : null;
+    const file = tool_input?.file_path ?? tool_input?.notebook_path;
+    path = file ? resolve(cwd ?? process.cwd(), file) : cwd;
   } catch {
-    return ask("Could not read the edit.");
+    return ask("The edit could not be read.");
   }
+  if (!path) return ask("The edit names no file.");
+  const verdict = await checkEdit([path]);
+  if (verdict.answer === "allowed") return null;
+  return verdict.answer === "refused"
+    ? decide("deny", verdict.reason)
+    : ask(verdict.reason);
 }

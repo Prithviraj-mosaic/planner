@@ -1,98 +1,79 @@
 import { isAbsolute, resolve } from "node:path";
 import { PRODUCT_NAME } from "@planner/schema/product";
-import { checkEdit } from "./edit.ts";
-import { decide } from "./hook.ts";
+import { checkEdit, refusal } from "./editCheck.ts";
+import { filesInPatch } from "./patch.ts";
 
-// agent.CODEX.2
-// Codex can continue after a command error. The launcher must be able to
-// refuse on its own, even when the planner executable has disappeared.
-const command = `${PRODUCT_NAME} hook codex`;
-const failure = JSON.stringify(
-  decide(
-    "deny",
-    `Could not run ${command}. Check that ${PRODUCT_NAME} is on PATH and try again.`,
-  ),
-);
-export const codexHook = {
-  matcher: "^apply_patch$",
-  hooks: [
-    {
-      type: "command",
-      command: `${command} || echo '${failure}'`,
-      // Windows sessions can use cmd or PowerShell. Use Node for the fallback
-      // instead of relying on a particular shell's quoting or support for ||.
-      commandWindows: `node -e "const r=require('node:child_process').spawnSync('${command}',{shell:true,stdio:'inherit',timeout:15000}); if(r.status!==0) console.log(JSON.stringify(${failure.replaceAll('"', "'")}))"`,
-      timeout: 20,
-    },
-  ],
+type ToolCall = {
+  tool_name?: unknown;
+  cwd?: unknown;
+  tool_input?: { command?: unknown };
 };
 
-/** Read apply_patch headers only. Added text and indented context can look
- * exactly like a header. Reject unfamiliar operations before checking any file. */
-function targets(command: string, cwd: string): string[] | null {
-  const lines = command.trim().split(/\r?\n/);
-  if (lines.shift() !== "*** Begin Patch" || lines.pop() !== "*** End Patch") {
-    return null;
-  }
-  const paths: string[] = [];
-  let operation: string | undefined;
-  let mayMove = false;
-  let needsBody = false;
-  for (const line of lines) {
-    const header = operation === "Update File" ? line.trimEnd() : line.trim();
-    const match =
-      /^\*\*\* (Add File|Delete File|Update File|Move to): (.+)$/.exec(header);
-    if (match) {
-      const [, kind, path] = match;
-      if (!path || path.includes("\0") || path.includes("://")) return null;
-      if (kind === "Move to") {
-        if (!mayMove) return null;
-        mayMove = false;
-      } else {
-        if (needsBody) return null;
-        operation = kind;
-        mayMove = operation === "Update File";
-        needsBody = mayMove;
-      }
-      paths.push(resolve(cwd, path));
-      continue;
-    }
-    mayMove = false;
-    if (operation === "Add File" && line.startsWith("+")) continue;
-    if (operation !== "Update File") return null;
-    if (header === "@@" || header.startsWith("@@ ")) {
-      needsBody = true;
-    } else if (line === "" || /^[+ -]/.test(line)) {
-      needsBody = false;
-    } else if (header !== "*** End of File" || needsBody) {
-      return null;
-    }
-  }
-  return paths.length && !needsBody ? paths : null;
-}
+/**
+ * What Codex reads as a refusal. It is plain ASCII, because PowerShell can
+ * change other letters on their way to Codex.
+ */
+const deny = (reason: string) =>
+  JSON.stringify({
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: reason,
+    },
+  }).replace(
+    /[^ -~]/g,
+    (letter) => `\\u${letter.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
 
 // agent.CODEX.1, agent.CODEX.2
-/** Silence leaves Codex's own permissions in place. An "ask" would let the
- * edit through, so an unknown answer must also be a JSON denial. */
-export async function preCodex(input: string) {
-  const unreadable = decide(
-    "deny",
-    "Could not read this apply_patch edit. Check the patch and its file paths before retrying.",
-  );
+/**
+ * Decides on a patch that Codex is about to apply. Null means there is no
+ * objection. Codex cannot ask the person from here, so it refuses whenever the
+ * answer is not known.
+ */
+export async function beforePatch(input: string): Promise<string | null> {
+  let call: ToolCall | null = null;
   try {
-    const { cwd, tool_name, tool_input } = JSON.parse(input);
-    if (
-      tool_name !== "apply_patch" ||
-      typeof cwd !== "string" ||
-      !isAbsolute(cwd) ||
-      typeof tool_input?.command !== "string"
-    )
-      return unreadable;
-    const paths = targets(tool_input.command, cwd);
-    if (!paths) return unreadable;
-    const answer = await checkEdit(paths);
-    return answer.state === "allowed" ? null : decide("deny", answer.reason);
+    call = JSON.parse(input);
   } catch {
-    return unreadable;
+    // Refused below, like a patch that cannot be read.
   }
+  const patch = call?.tool_input?.command;
+  const files = typeof patch === "string" ? filesInPatch(patch) : null;
+  if (
+    !files ||
+    typeof call?.cwd !== "string" ||
+    !isAbsolute(call.cwd) ||
+    (call.tool_name !== undefined && call.tool_name !== "apply_patch")
+  ) {
+    return deny(
+      "The patch could not be read, so it is not known which files it changes. Send it again as one plain patch.",
+    );
+  }
+  const folder = call.cwd;
+  const reason = refusal(
+    await checkEdit(files.map((file) => resolve(folder, file))),
+  );
+  return reason === null ? null : deny(reason);
 }
+
+const NOT_FOUND = `The ${PRODUCT_NAME} command was not found or failed, so this edit was refused. Stop and ask the person to check that ${PRODUCT_NAME} doctor works in a new terminal.`;
+
+// agent.CODEX.2
+/**
+ * The hook for .codex/hooks.json. It names no path, so every computer can use
+ * it. Codex lets an edit through when a hook fails, so the hook answers by
+ * itself when there is no planner command, and onFailure covers the rest.
+ *
+ * On Windows, Codex can run it with cmd, PowerShell or Bash. The command has no
+ * $ and no double quotes inside the quoted part, so all three read it the same.
+ */
+export const codexHook = {
+  type: "command",
+  command: `${PRODUCT_NAME} hook codex || echo '${deny(NOT_FOUND)}'`,
+  commandWindows: `powershell -NoProfile -Command "try { ${PRODUCT_NAME} hook codex } catch { ConvertTo-Json -Compress @{ hookSpecificOutput = @{ hookEventName = 'PreToolUse'; permissionDecision = 'deny'; permissionDecisionReason = '${NOT_FOUND}' } } }"`,
+  onFailure: "block",
+  statusMessage: "Checking for an approved plan",
+};
+
+export const codexGroup = { matcher: "apply_patch", hooks: [codexHook] };

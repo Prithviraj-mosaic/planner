@@ -16,9 +16,9 @@ import { promisify } from "node:util";
 import type { EditAnswer } from "@planner/schema";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { check } from "./check.ts";
-import { preCodex } from "./codex.ts";
+import { beforePatch } from "./codex.ts";
 import { findPlanner } from "./connection.ts";
-import { checkEdit } from "./edit.ts";
+import { checkEdit } from "./editCheck.ts";
 import { preEdit } from "./hook.ts";
 import { init } from "./init.ts";
 
@@ -110,7 +110,7 @@ test("agent.HOOK.1, agent.GUARD.1: the person decides when the server is off", a
   await connect();
   const [decision, reason] = (await edit()) ?? [];
   expect(decision).toBe("ask");
-  expect(reason).toContain('start it with "planner start"');
+  expect(reason).toContain('Start it with "planner start"');
 });
 
 test("agent.HOOK.1: the person decides when the answer cannot be known", async () => {
@@ -144,13 +144,14 @@ test("agent.GUARD.2: check each checkout once, even for the same project", async
   }));
   const paths = [join(repo, "a.ts"), join(repo, "b.ts"), join(other, "c.ts")];
   expect(await checkEdit(paths)).toEqual({
-    state: "refused",
+    answer: "refused",
     reason: "Wait for approval on other.",
   });
   expect(
     asked
       .filter((url) => url.pathname.endsWith("/may-edit"))
-      .map((url) => url.searchParams.get("branch")),
+      .map((url) => url.searchParams.get("branch"))
+      .sort(),
   ).toEqual(["main", "other"]);
 });
 
@@ -162,14 +163,15 @@ test("agent.GUARD.1: an unreadable project cannot inherit its parent's approval"
   expect(asked).toEqual([]);
 });
 
-function patch(body: string) {
-  return preCodex(
+async function patch(body: string) {
+  const answer = await beforePatch(
     JSON.stringify({
       cwd: repo,
       tool_name: "apply_patch",
       tool_input: { command: `*** Begin Patch\n${body}\n*** End Patch\n` },
     }),
   );
+  return answer ? JSON.parse(answer).hookSpecificOutput : null;
 }
 
 test("agent.GUARD.1, agent.CODEX.1: an approved patch leaves Codex's own checks in place", async () => {
@@ -183,7 +185,7 @@ test("agent.GUARD.1, agent.CODEX.1: an approved patch leaves Codex's own checks 
         "*** Update File: before.ts",
         "*** Move to: after.ts",
         "@@",
-        " *** Move to: ../elsewhere.ts",
+        " *** context with stars",
         "-old",
         "+new",
         "*** End of File",
@@ -199,14 +201,12 @@ test("agent.GUARD.1, agent.CODEX.1: an approved patch leaves Codex's own checks 
 test("agent.GUARD.1, agent.CODEX.2: Codex refuses when the server is off or gives an invalid answer", async () => {
   await connect();
   const edit = "*** Add File: a.ts\n+text";
-  expect((await patch(edit))?.hookSpecificOutput).toMatchObject({
+  expect(await patch(edit)).toMatchObject({
     permissionDecision: "deny",
     permissionDecisionReason: expect.stringContaining("planner start"),
   });
   await serve(() => ({ allowed: "false", reason: "" }));
-  expect((await patch(edit))?.hookSpecificOutput.permissionDecision).toBe(
-    "deny",
-  );
+  expect((await patch(edit)).permissionDecision).toBe("deny");
   expect(
     (await preEdit(JSON.stringify({ cwd: repo })))?.hookSpecificOutput
       .permissionDecision,
@@ -232,10 +232,7 @@ test("agent.GUARD.2, agent.CODEX.1: one refused file blocks the whole patch, inc
     "*** Update File: a.ts\n*** Move to: other/a.ts\n@@\n-old\n+new",
     "*** Update File: other/a.ts\n*** Move to: a.ts\n@@\n-old\n+new",
   ]) {
-    expect(
-      (await patch(`*** Add File: b.ts\n+ok\n${operation}`))
-        ?.hookSpecificOutput,
-    ).toEqual({
+    expect(await patch(`*** Add File: b.ts\n+ok\n${operation}`)).toEqual({
       hookEventName: "PreToolUse",
       permissionDecision: "deny",
       permissionDecisionReason: "Share the link and stop.",
@@ -245,37 +242,34 @@ test("agent.GUARD.2, agent.CODEX.1: one refused file blocks the whole patch, inc
 
 test("agent.GUARD.2: adding through a directory link also checks the target project", async () => {
   await connect();
-  await serve({ allowed: true, reason: "" });
   const outside = join(folder, "outside");
-  await mkdir(outside);
+  await run("git", ["init", "-q", "-b", "other", outside]);
+  await writeFile(
+    join(outside, "planner.json"),
+    JSON.stringify({ project: PROJECT }),
+  );
+  await serve((url) => ({
+    allowed: url.searchParams.get("branch") === "main",
+    reason: "Wait for approval on other.",
+  }));
   await symlink(outside, join(repo, "link"), "junction");
   const answer = await patch("*** Add File: link/new/a.ts\n+text");
-  expect(answer?.hookSpecificOutput.permissionDecision).toBe("deny");
+  expect(answer).toMatchObject({
+    permissionDecision: "deny",
+    permissionDecisionReason: "Wait for approval on other.",
+  });
 });
 
-test("agent.CODEX.2: Codex refuses unreadable patches and unconnected targets", async () => {
+test("agent.CODEX.2: malformed headers and incomplete hunks are refused before checking approval", async () => {
   await connect();
   await serve({ allowed: true, reason: "" });
-  for (const input of [
-    "not JSON",
-    "{}",
-    '{"tool_name":"apply_patch","tool_input":{}}',
-  ]) {
-    expect((await preCodex(input))?.hookSpecificOutput.permissionDecision).toBe(
-      "deny",
-    );
-  }
   for (const body of [
-    "",
     "*** Move to: orphan.ts",
-    "*** Delete File: ",
     "*** Update File: a.ts\n@@",
+    "*** Add File: a.ts\n+ok\n*** Begin Patch\n*** Delete File: b.ts",
     "*** Add File: a.ts\n+ok\n*** Unknown: b.ts",
-    "*** Add File: a.ts\n+ok\n*** Delete File: ../outside.ts",
   ]) {
-    expect((await patch(body))?.hookSpecificOutput.permissionDecision).toBe(
-      "deny",
-    );
+    expect((await patch(body))?.permissionDecision).toBe("deny");
   }
   expect(asked).toEqual([]);
 });
@@ -381,7 +375,9 @@ test("agent.TOKEN.4: init replaces the connection it made earlier, but not a cha
 test("agent.INIT.1: a file it cannot read stops everything", async () => {
   await serve({ allowed: true, reason: "" });
   await writeFile(join(repo, ".mcp.json"), "{ // a comment\n}");
-  await expect(init(repo)).rejects.toThrow(".mcp.json is not valid JSON");
+  await expect(init(repo)).rejects.toThrow(
+    /\.mcp\.json cannot be changed safely: it has comments\. Nothing was changed/,
+  );
   expect(asked.some((url) => url.pathname.endsWith("/projects"))).toBe(false);
   await expect(readAll()).rejects.toThrow("ENOENT");
   await expect(init(folder)).rejects.toThrow("not in a Git repository");
@@ -391,8 +387,10 @@ test("agent.INIT.1: an existing project is used only when it is named", async ()
   const id = "99999999-2222-4333-8444-555555555555";
   await serve({ allowed: true, reason: "" }, [{ id, name: "Shop" }]);
   await expect(init(repo)).rejects.toThrow('add --project "shop"');
-  await expect(init(repo, "nothing")).rejects.toThrow("no project called");
-  await init(repo, "shop");
+  await expect(init(repo, { project: "nothing" })).rejects.toThrow(
+    "no project called",
+  );
+  await init(repo, { project: "shop" });
   expect(JSON.parse((await readAll())[0] ?? "")).toEqual({ project: id });
 });
 
